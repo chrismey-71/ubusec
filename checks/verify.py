@@ -340,17 +340,26 @@ def collabora_dirs():
             "/home/*/domains/*/public_html/apps/richdocumentscode*/collabora/*.AppImage",
             "/var/www/*/apps/richdocumentscode*/collabora/*.AppImage", "/var/www/*/*/apps/richdocumentscode*/collabora/*.AppImage",
             "/srv/*/apps/richdocumentscode*/collabora/*.AppImage"]
+    files = [(ai, ai) for pat in pats for ai in glob.glob(pat)]
+    # Nach einem App-Update läuft Collabora noch aus der vorigen Version; deren AppImage ist über
+    # /proc/<PID>/exe des laufenden AppImage-Prozesses weiter lesbar, auch wenn die Datei ersetzt wurde.
+    for exe in glob.glob("/proc/[0-9]*/exe"):
+        try:
+            real = os.readlink(exe)
+        except OSError:
+            continue
+        if re.search(r"/richdocumentscode[^/]*/collabora/[^/]*\.AppImage( \(deleted\))?$", real):
+            files.append((exe, real.replace(" (deleted)", "") + " (vorige Version, läuft noch)"))
     sums = {}
-    for pat in pats:
-        for ai in glob.glob(pat):
-            try:
-                h = hashlib.md5()
-                with open(ai, "rb") as f:
-                    for b in iter(lambda: f.read(1 << 20), b""):
-                        h.update(b)
-                sums[h.hexdigest()] = ai
-            except OSError:
-                pass
+    for src, name in files:
+        try:
+            h = hashlib.md5()
+            with open(src, "rb") as f:
+                for b in iter(lambda: f.read(1 << 20), b""):
+                    h.update(b)
+            sums.setdefault(h.hexdigest(), name)
+        except OSError:
+            pass
     return {"/tmp/appimage_extracted_" + k: v for k, v in sums.items()}
 
 

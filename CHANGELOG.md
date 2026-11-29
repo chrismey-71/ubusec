@@ -2,6 +2,16 @@
 
 Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINOR.PATCH.
 
+## 1.6.2 – 2026-11-29
+
+- **Collabora nach einem App-Update kein Einbruchsalarm mehr:** Aktualisiert Nextcloud den Built-in CODE Server,
+  läuft die alte Version weiter aus ihrem /tmp-Ordner, dessen Name nicht mehr zur neuen Datei passt. ubusec bestätigt
+  die Prüfsumme jetzt über den laufenden AppImage-Prozess. Statt „Prozesse laufen aus temporären Verzeichnissen“
+  (kritisch), „Prozesse aus gelöschten Dateien“, „ELF in /tmp“ und chkrootkit „Linux.Xor.DDoS“ (hoch) erscheint
+  nur noch der Hinweis „läuft nach einem App-Update noch in der alten Version“ mit dem Befehl zum Neustart.
+- **ClamAV:** Auch die Signatur-Sicherung von Linux Malware Detect (`/usr/local/maldetect/sigs.old`) wird
+  übersprungen – `rfxn.yara` dort wurde als „Html.Downloader.Satan“ gemeldet (Fehlalarm).
+
 ## 1.6.1 – 2026-11-23
 
 - **Statusfeld der Übersicht:** Bei „in Ordnung“ lief der Zustand in die Zeitangabe hinein oder brach um. Die Kacheln

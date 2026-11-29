@@ -442,6 +442,15 @@ _H = [
         why="Malware löscht oft ihre eigene Datei, um nicht gefunden zu werden, und läuft im Speicher weiter.",
         steps=["$ ls -l /proc/<PID>/exe", "Bekanntes Programm nach Update? Dienst neu starten. Sonst: wie oben untersuchen."],
         effort="prüfen", alarm=True)),
+    (r"^rootkit\|Collabora Online läuft nach einem App-Update", dict(
+        why="Nextcloud hat den Built-in CODE Server aktualisiert, die alte Version läuft aber weiter aus ihrem /tmp-Ordner. "
+            "Kein Sicherheitsproblem durch Fremde – nur die Sicherheitskorrekturen der neuen Version wirken noch nicht.",
+        steps=["Alte Version beenden (ohne -9, damit das AppImage seinen Ordner aufräumt): "
+               "sudo pkill -u <benutzer> -f appimage_extracted_<prüfsumme>",
+               "In Nextcloud ein Dokument öffnen – Collabora startet in der neuen Version.",
+               "$ ls -d /tmp/appimage_extracted_*",
+               "Bleibt der alte Ordner liegen und läuft nichts mehr daraus: sudo rm -rf /tmp/appimage_extracted_<alte-prüfsumme>"],
+        effort="5 Min")),
     (r"^rootkit\|Prozesse mit Namen bekannter Cryptominer", dict(
         why="Cryptominer sind die häufigste Malware auf gehackten Linux-Servern. Ihr Fund bedeutet fast immer einen Einbruch.",
         steps=["Prozess sichern und beenden (siehe Details).",

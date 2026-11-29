@@ -17,7 +17,7 @@ umask 027
 export LC_ALL=C
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-UBUSEC_VERSION="1.6.1"
+UBUSEC_VERSION="1.6.2"
 SELF_PATH=$(readlink -f "$0")
 INSTALL_PATH=/usr/local/sbin/ubusec
 CONF_DIR=/etc/ubusec
@@ -961,7 +961,8 @@ chk_bindshell() { # chk_bindshell ZEILE
 #   – die Prozesse Collabora-Programme daraus sind und nicht als root laufen,
 #   – das zugehörige AppImage im richdocumentscode-Ordner einer Nextcloud liegt und
 #   – die MD5-Prüfsumme dieser Datei genau dem Ordnernamen entspricht (so benennt ihn die AppImage-Laufzeit).
-declare -A CODE_OK=() CODE_MD5=() CODE_USER=()
+declare -A CODE_OK=() CODE_MD5=() CODE_USER=() CODE_STALE=()
+CODE_AI_RX='/richdocumentscode[^/]*/collabora/[^/]*\.AppImage( \(deleted\))?$'
 code_md5() { [ -n "${CODE_MD5[$1]:-}" ] || CODE_MD5[$1]=$(md5sum <"$1" 2>/dev/null | cut -d' ' -f1); echo "${CODE_MD5[$1]}"; }
 code_verify() { # code_verify LISTE – entfernt geprüfte Collabora-Prozesse aus der Liste, füllt CODE_OK
   local list=$1 line pid exe dir sum ai u cand=() rx='^(/tmp/appimage_extracted_([0-9a-f]{32}))/usr/bin/(coolwsd|coolforkit[a-z-]*|coolmount|loolwsd|loolforkit[a-z-]*)$'
@@ -979,6 +980,12 @@ code_verify() { # code_verify LISTE – entfernt geprüfte Collabora-Prozesse au
     [[ $ai == */richdocumentscode*/collabora/*.AppImage ]] && [ -f "$ai" ] && cand+=("$ai")
   done <"$list"
   (( ${#want[@]} > 0 )) || return 0
+  # Nach einem Update der App ist das AppImage auf der Platte schon die neue Version, Collabora läuft aber
+  # noch aus der alten. Deren Inhalt ist über /proc/<PID>/exe des AppImage-Prozesses weiter lesbar.
+  local p
+  for p in /proc/[0-9]*; do
+    [[ $(readlink "$p/exe" 2>/dev/null) =~ $CODE_AI_RX ]] && cand+=("$p/exe")
+  done
   # sonst im richdocumentscode-Ordner der Nextcloud-Installationen suchen
   if (( ${#cand[@]} == 0 )); then
     local roots=() r; for r in $WEB_PATHS /var/www; do [ -d "$r" ] && roots+=("$r"); done
@@ -989,7 +996,13 @@ code_verify() { # code_verify LISTE – entfernt geprüfte Collabora-Prozesse au
   for dir in "${!want[@]}"; do
     [ "${want[$dir]}" = bad ] && continue
     for ai in "${cand[@]}"; do
-      [ "$(code_md5 "$ai")" = "${want[$dir]}" ] && { CODE_OK[$dir]=$ai; break; }
+      [ "$(code_md5 "$ai")" = "${want[$dir]}" ] || continue
+      if [[ $ai == /proc/* ]]; then   # über den laufenden AppImage-Prozess bestätigt
+        local real; real=$(readlink "$ai" 2>/dev/null); real=${real% (deleted)}
+        [ -f "$real" ] && [ "$(code_md5 "$real")" = "${want[$dir]}" ] || CODE_STALE[$dir]=1
+        ai=$real
+      fi
+      CODE_OK[$dir]=$ai; break
     done
   done
   for dir in "${!CODE_OK[@]}"; do grep -vF -- ": $dir/usr/bin/" "$list" >"$list.n"; mv -f "$list.n" "$list"; done
@@ -1191,10 +1204,30 @@ heuristics() {
     add KRITISCH rootkit "Prozesse laufen aus temporären Verzeichnissen" "${ITEMS[@]}"
   fi
   if (( ${#CODE_OK[@]} > 0 )); then
-    local d info=()
-    for d in "${!CODE_OK[@]}"; do info+=("$d → entpackt aus ${CODE_OK[$d]} (MD5-Prüfsumme stimmt, läuft als ${CODE_USER[$d]})"); done
+    local d info=() stale=() line pid
+    for d in "${!CODE_OK[@]}"; do
+      if [ -n "${CODE_STALE[$d]:-}" ]; then
+        info+=("$d → entpackt aus der vorigen Version von ${CODE_OK[$d]} (Prüfsumme über den laufenden Prozess bestätigt, läuft als ${CODE_USER[$d]})")
+        stale+=("$d (Benutzer ${CODE_USER[$d]})")
+      else
+        info+=("$d → entpackt aus ${CODE_OK[$d]} (MD5-Prüfsumme stimmt, läuft als ${CODE_USER[$d]})")
+      fi
+    done
     add INFO rootkit "Collabora Online (Nextcloud Office) läuft aus /tmp – erkannt und geprüft" "${info[@]}" \
       "Die Nextcloud-App „Built-in CODE Server“ entpackt sich dorthin; der Ordnername ist die Prüfsumme der Original-Datei"
+    # den AppImage-Prozess der alten Version nicht als „gelöschte Programmdatei“ melden
+    if [ -s "$RAW/proc-deleted.txt" ]; then
+      : >"$RAW/proc-deleted.n"
+      while IFS= read -r line; do
+        pid=${line#PID }; pid=${pid%%:*}
+        if [[ $(readlink "/proc/$pid/exe" 2>/dev/null) =~ $CODE_AI_RX ]] && [ -n "${CODE_OK[/tmp/appimage_extracted_$(code_md5 "/proc/$pid/exe")]:-}" ]; then continue; fi
+        echo "$line" >>"$RAW/proc-deleted.n"
+      done <"$RAW/proc-deleted.txt"
+      mv -f "$RAW/proc-deleted.n" "$RAW/proc-deleted.txt"
+    fi
+    (( ${#stale[@]} > 0 )) && add NIEDRIG rootkit "Collabora Online läuft nach einem App-Update noch in der alten Version" "${stale[@]}" \
+      "Die neue Version startet erst, wenn die alte beendet ist. Beenden (ohne -9, dann räumt das AppImage seinen /tmp-Ordner selbst auf): sudo pkill -u <benutzer> -f appimage_extracted_<prüfsumme>" \
+      "Danach in Nextcloud ein Dokument öffnen – der Built-in CODE Server startet neu. Prüfen: ls -d /tmp/appimage_extracted_* (der alte Ordner ist weg)"
   fi
   if [ -s "$RAW/proc-deleted.txt" ]; then take "$RAW/proc-deleted.txt" 8
     add HOCH rootkit "Prozesse laufen aus gelöschten Dateien außerhalb der Systempfade" "${ITEMS[@]}"
@@ -1290,7 +1323,7 @@ clam_excludes() {
     "$LOG_DIR" "$STATE_DIR" /swapfile /swap.img
   # Signaturen und Quarantäne anderer Virenscanner enthalten absichtlich Schadcode-Muster – sonst meldet ClamAV
   # z. B. /usr/local/maldetect/sigs/rfxn.yara als „Html.Downloader…“ (Fehlalarm, kein Befall)
-  printf '%s\n' /usr/local/maldetect/sigs /usr/local/maldetect/quarantine /usr/local/maldetect/tmp \
+  printf '%s\n' /usr/local/maldetect/sigs /usr/local/maldetect/sigs.old /usr/local/maldetect/quarantine /usr/local/maldetect/tmp \
     /usr/local/maldetect/clean /var/lib/rkhunter/db /var/lib/chkrootkit
   [ "$CLAM_EXCLUDE_DB" = 1 ] && printf '%s\n' /var/lib/mysql /var/lib/postgresql /var/lib/mongodb /var/lib/redis
   [ "$CLAM_EXCLUDE_BACKUPS" = 1 ] && backup_dirs
