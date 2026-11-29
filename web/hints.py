@@ -446,7 +446,7 @@ _H = [
         why="Nextcloud hat den Built-in CODE Server aktualisiert, die alte Version läuft aber weiter aus ihrem /tmp-Ordner. "
             "Kein Sicherheitsproblem durch Fremde – nur die Sicherheitskorrekturen der neuen Version wirken noch nicht.",
         steps=["Alte Version beenden (ohne -9, damit das AppImage seinen Ordner aufräumt): "
-               "sudo pkill -u <benutzer> -f appimage_extracted_<prüfsumme>",
+               "sudo pkill -u <benutzer> -f 'appimage_extracted_|Collabora_Online.AppImage'",
                "In Nextcloud ein Dokument öffnen – Collabora startet in der neuen Version.",
                "$ ls -d /tmp/appimage_extracted_*",
                "Bleibt der alte Ordner liegen und läuft nichts mehr daraus: sudo rm -rf /tmp/appimage_extracted_<alte-prüfsumme>"],

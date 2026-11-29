@@ -9,6 +9,8 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
   die Prüfsumme jetzt über den laufenden AppImage-Prozess. Statt „Prozesse laufen aus temporären Verzeichnissen“
   (kritisch), „Prozesse aus gelöschten Dateien“, „ELF in /tmp“ und chkrootkit „Linux.Xor.DDoS“ (hoch) erscheint
   nur noch der Hinweis „läuft nach einem App-Update noch in der alten Version“ mit dem Befehl zum Neustart.
+  Das gilt auch, wenn gerade kein Collabora-Dokumentprozess läuft, sondern nur noch das alte AppImage
+  (dann verschwindet auch „Versteckte Dateien in /tmp: .DirIcon“).
 - **ClamAV:** Auch die Signatur-Sicherung von Linux Malware Detect (`/usr/local/maldetect/sigs.old`) wird
   übersprungen – `rfxn.yara` dort wurde als „Html.Downloader.Satan“ gemeldet (Fehlalarm).
 

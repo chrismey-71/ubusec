@@ -1009,6 +1009,34 @@ code_verify() { # code_verify LISTE – entfernt geprüfte Collabora-Prozesse au
   return 0
 }
 
+code_dirs_verify() { # entpackte Collabora-Ordner ohne laufendes coolwsd (z. B. nur noch der AppImage-Prozess)
+  local dir sum u ai p cand=() real
+  for dir in /tmp/appimage_extracted_*; do
+    [ -d "$dir" ] && [ -z "${CODE_OK[$dir]:-}" ] || continue
+    sum=${dir##*_}; [[ $sum =~ ^[0-9a-f]{32}$ ]] || continue
+    [ -x "$dir/usr/bin/coolwsd" ] || [ -x "$dir/usr/bin/loolwsd" ] || continue
+    u=$(stat -c %U "$dir" 2>/dev/null); [ -n "$u" ] && [ "$u" != root ] || continue
+    if (( ${#cand[@]} == 0 )); then
+      for p in /proc/[0-9]*; do [[ $(readlink "$p/exe" 2>/dev/null) =~ $CODE_AI_RX ]] && cand+=("$p/exe"); done
+      local roots=() r; for r in $WEB_PATHS /var/www; do [ -d "$r" ] && roots+=("$r"); done
+      (( ${#roots[@]} > 0 )) && while IFS= read -r ai; do cand+=("$ai"); done < <(
+        timeout 120 find "${roots[@]}" -maxdepth 8 \( -name data -o -name files -o -name Maildir -o -name logs \) -prune \
+          -o -type f -name '*.AppImage' -path '*/richdocumentscode*/collabora/*' -print 2>/dev/null | sort -u)
+      (( ${#cand[@]} > 0 )) || return 0
+    fi
+    for ai in "${cand[@]}"; do
+      [ "$(code_md5 "$ai")" = "$sum" ] || continue
+      if [[ $ai == /proc/* ]]; then
+        real=$(readlink "$ai" 2>/dev/null); real=${real% (deleted)}
+        [ -f "$real" ] && [ "$(code_md5 "$real")" = "$sum" ] || CODE_STALE[$dir]=1
+        ai=$real
+      fi
+      CODE_OK[$dir]=$ai; CODE_USER[$dir]=$u; break
+    done
+  done
+  return 0
+}
+
 # rkhunter meldet jede unbekannte Datei unter /dev/shm. Viele Dienste legen dort gemeinsamen Speicher an
 # (Apache/APR: ShM.<hash>, PostgreSQL, PHP-FPM, Collabora …). Harmlos ist eine solche Datei nur, wenn sie
 # keine Programmdatei ist und ausschließlich von bekannten Diensten in den Speicher eingeblendet wird.
@@ -1199,7 +1227,7 @@ heuristics() {
           *) echo "PID ${p#/proc/}: $exe  [$cmd]" >>"$RAW/proc-deleted.txt" ;; esac ;;
     esac
   done
-  code_verify "$RAW/proc-tmp.txt"
+  code_verify "$RAW/proc-tmp.txt"; code_dirs_verify
   if [ -s "$RAW/proc-tmp.txt" ]; then take "$RAW/proc-tmp.txt" 8
     add KRITISCH rootkit "Prozesse laufen aus temporären Verzeichnissen" "${ITEMS[@]}"
   fi
@@ -1226,7 +1254,7 @@ heuristics() {
       mv -f "$RAW/proc-deleted.n" "$RAW/proc-deleted.txt"
     fi
     (( ${#stale[@]} > 0 )) && add NIEDRIG rootkit "Collabora Online läuft nach einem App-Update noch in der alten Version" "${stale[@]}" \
-      "Die neue Version startet erst, wenn die alte beendet ist. Beenden (ohne -9, dann räumt das AppImage seinen /tmp-Ordner selbst auf): sudo pkill -u <benutzer> -f appimage_extracted_<prüfsumme>" \
+      "Die neue Version startet erst, wenn die alte beendet ist. Beenden (ohne -9, dann räumt das AppImage seinen /tmp-Ordner selbst auf): sudo pkill -u <benutzer> -f 'appimage_extracted_|Collabora_Online.AppImage'" \
       "Danach in Nextcloud ein Dokument öffnen – der Built-in CODE Server startet neu. Prüfen: ls -d /tmp/appimage_extracted_* (der alte Ordner ist weg)"
   fi
   if [ -s "$RAW/proc-deleted.txt" ]; then take "$RAW/proc-deleted.txt" 8
