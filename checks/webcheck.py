@@ -1212,9 +1212,345 @@ SENSITIVE = [
     (re.compile(r"\.(bak|old|orig|save|swp|backup)$|~$", re.I), "HOCH", "backup"),
     (re.compile(r"\.(zip|tar|tar\.gz|tgz|7z|rar)$", re.I), "HOCH", "archive"),
 ]
-SQLI = re.compile(r"(mysqli_query|mysql_query|->query|->exec|->prepare)\s*\([^;]{0,200}\$_(GET|POST|REQUEST|COOKIE)\s*\[")
 XSS = re.compile(r"\b(echo|print)\b[^;]{0,40}\$_(GET|POST|REQUEST|COOKIE)\s*\[")
 DBROOT = re.compile(r"(mysqli_connect|new\s+mysqli|new\s+PDO)\s*\([^)]{0,200}['\"]root['\"]|define\(\s*['\"]DB_USER['\"]\s*,\s*['\"]root['\"]", re.I)
+
+
+# ------------------------------------------------------------ SQL-Injection in eigenem PHP-Code ---
+# Kleine statische Analyse statt einer Zeilen-Regel: Der PHP-Code wird in Tokens zerlegt (Strings, Variablen,
+# Operatoren; Kommentare und HTML entfallen), Benutzereingaben werden über Zuweisungen verfolgt, und an den
+# Stellen, an denen SQL an die Datenbank geht, wird nur der SQL-Text selbst geprüft. Werte, die getrennt
+# übergeben werden (execute([...]), bindValue, bindParam, bind_param, $wpdb->prepare-Argumente), sind sicher.
+
+PHP_INPUTS = {"_GET", "_POST", "_REQUEST", "_COOKIE"}
+# Aufrufe, deren Ergebnis keine Benutzereingabe mehr in den SQL-Text trägt (Zahl, maskiert, feste Auswahl)
+# Maskieren schützt nur innerhalb von Anführungszeichen im SQL ('…'); bei Zahlen ohne Anführungszeichen nicht
+PHP_SQL_ESCAPE_CALLS = {"mysqli_real_escape_string", "mysql_real_escape_string", "real_escape_string", "escape_string",
+                        "esc_sql", "pg_escape_string", "sqlite_escape_string", "addslashes", "escape"}
+PHP_SQL_SAFE_CALLS = {"intval", "floatval", "boolval", "abs", "round", "floor", "ceil", "count", "strlen", "min", "max",
+                      "mysqli_real_escape_string", "mysql_real_escape_string", "real_escape_string", "escape_string",
+                      "esc_sql", "quote", "pg_escape_string", "pg_escape_literal", "pg_escape_identifier", "sqlite_escape_string",
+                      "md5", "sha1", "hash", "password_hash", "crc32", "is_numeric", "ctype_digit", "isset", "empty",
+                      "in_array", "array_key_exists", "match", "prepare", "date", "time", "uniqid", "random_int", "bin2hex"}
+# Aufrufe, die SQL an die Datenbank geben: Name → Position des SQL-Arguments (bei Funktionen mit Verbindung vorn)
+PHP_SQL_FUNCS = {"mysqli_query": 1, "mysqli_multi_query": 1, "mysqli_real_query": 1, "mysqli_prepare": 1,
+                 "mysql_query": 0, "mysql_unbuffered_query": 0, "mysql_db_query": 1, "pg_query": -1, "pg_send_query": -1,
+                 "sqlite_query": -1}
+PHP_SQL_METHODS = {"query", "exec", "prepare", "multi_query", "real_query", "unbuffered_query", "get_results", "get_var",
+                   "get_row", "get_col", "executeQuery", "executeStatement"}
+PHP_CASTS = {"int", "integer", "float", "double", "bool", "boolean"}
+SQL_IDENT_CTX = re.compile(r"(ORDER\s+BY|GROUP\s+BY)\s+[\w`.,\s()]*$|(\bFROM|\bJOIN|\bINTO|\bUPDATE|\bTABLE|\bEXISTS)\s+`?$|`$", re.I)
+
+
+PHP_RX_HEREDOC = re.compile(r"<<<[ \t]*(['\"]?)([A-Za-z_]\w*)\1\r?\n")
+PHP_RX_VAR = re.compile(r"\$([A-Za-z_]\w*)")
+PHP_RX_ID = re.compile(r"[A-Za-z_\\][\w\\]*")
+PHP_RX_NUM = re.compile(r"\d[\w.]*")
+
+
+def php_tokens(src):
+    """Grobe PHP-Tokens: (art, wert, zeile). art: str (wert=(text, interpoliert)), var, id, op."""
+    toks, i, n, line = [], 0, len(src), 1
+    php = False
+    while i < n:
+        if not php:
+            j = src.find("<?", i)
+            if j < 0:
+                break
+            line += src.count("\n", i, j)
+            i = j + (5 if src.startswith("<?php", j) else 3 if src.startswith("<?=", j) else 2)
+            php = True
+            continue
+        c = src[i]
+        if c == "\n":
+            line += 1; i += 1; continue
+        if c in " \t\r":
+            i += 1; continue
+        if src.startswith("?>", i):
+            php = False; i += 2; continue
+        if c == "#" or src.startswith("//", i):
+            while i < n and src[i] != "\n" and not src.startswith("?>", i):
+                i += 1
+            continue
+        if src.startswith("/*", i):
+            j = src.find("*/", i + 2); j = n if j < 0 else j + 2
+            line += src.count("\n", i, j); i = j; continue
+        if c in "'\"":
+            j, buf = i + 1, []
+            while j < n and src[j] != c:
+                if src[j] == "\\" and j + 1 < n:
+                    buf.append(src[j:j + 2]); j += 2; continue
+                buf.append(src[j]); j += 1
+            text = "".join(buf)
+            toks.append(("str", (text, c == '"'), line))
+            line += text.count("\n"); i = j + 1; continue
+        m = PHP_RX_HEREDOC.match(src, i) if c == "<" else None
+        if m:
+            end = re.compile(r"^[ \t]*%s\b" % re.escape(m.group(2)), re.M)
+            body_start = m.end()
+            e = end.search(src, body_start)
+            body = src[body_start:e.start() if e else n]
+            toks.append(("str", (body, m.group(1) != "'"), line))
+            stop = e.end() if e else n
+            line += src.count("\n", i, stop); i = stop; continue
+        m = PHP_RX_VAR.match(src, i) if c == "$" else None
+        if m:
+            toks.append(("var", m.group(1), line)); i = m.end(); continue
+        m = PHP_RX_ID.match(src, i)
+        if m:
+            toks.append(("id", m.group(0).lstrip("\\"), line)); i = m.end(); continue
+        m = PHP_RX_NUM.match(src, i)
+        if m:
+            toks.append(("num", m.group(0), line)); i = m.end(); continue
+        for op in ("->", "?->", "::", ".=", "??", "=>", "==", "!=", "<=", ">="):
+            if src.startswith(op, i):
+                toks.append(("op", op, line)); i += len(op); break
+        else:
+            toks.append(("op", c, line)); i += 1
+    return toks
+
+
+def php_close(toks, i):
+    """Index der passenden schließenden Klammer zu toks[i] ( ( [ { )."""
+    pairs, depth = {"(": ")", "[": "]", "{": "}"}, 0
+    o = toks[i][1]; c = pairs[o]
+    for j in range(i, len(toks)):
+        if toks[j][0] == "op":
+            if toks[j][1] == o:
+                depth += 1
+            elif toks[j][1] == c:
+                depth -= 1
+                if depth == 0:
+                    return j
+    return len(toks) - 1
+
+
+def php_interp_vars(text):
+    """Variablen in einem interpolierten String: [(name, ist_eingabe, text_davor)]."""
+    out = []
+    for m in re.finditer(r"\{\$([A-Za-z_]\w*)(\[[^\]]*\])?|\$\{([A-Za-z_]\w*)|(?<!\\)\$([A-Za-z_]\w*)(\[[^\]]*\])?", text):
+        name = m.group(1) or m.group(3) or m.group(4)
+        idx = (m.group(2) or m.group(5) or "").strip("[]").strip("'\"")
+        out.append((name, idx, text[:m.start()]))
+    return out
+
+
+class PhpSqlScan:
+    def __init__(self, src):
+        self.t = php_tokens(src)
+        self.taint = {}          # Variable → (Zeile, Grund, Quelle, Bezeichner-Kontext)
+        self.hits = []           # (Zeile, Stufe, Grund)
+
+    # --- Ausdruck auswerten: Liste der Benutzereingaben, die im Ergebnis-Text landen
+    def expr(self, a, b):
+        t, res, i, last_text = self.t, [], a, ""
+        while i < b:
+            k, v, ln = t[i]
+            if k == "op" and v == "(" and i + 2 < b and t[i + 1][0] == "id" and t[i + 1][1].lower() in PHP_CASTS \
+                    and t[i + 2] == ("op", ")", t[i + 2][2]):
+                # (int)$x – der folgende Operand ist eine Zahl
+                i = self.skip_operand(i + 3, b); continue
+            if k == "id" and i + 1 < b and t[i + 1][0] == "op" and t[i + 1][1] == "(":
+                end = php_close(t, i + 1)
+                fn = v.split("\\")[-1].lower()
+                if fn in PHP_SQL_ESCAPE_CALLS:
+                    inner = self.expr(i + 2, end)
+                    if inner:
+                        res.append(("escaped", inner[0][1], last_text, inner[0][3]))
+                    i = end + 1; continue
+                if fn in PHP_SQL_SAFE_CALLS:
+                    i = end + 1; continue
+                i += 1; continue                      # andere Funktionen: Argumente normal auswerten
+            if k == "op" and v in ("->", "?->", "::") and i + 2 < b and t[i + 1][0] == "id" and t[i + 2][1] == "(":
+                end = php_close(t, i + 2)
+                if t[i + 1][1].lower() in PHP_SQL_ESCAPE_CALLS:
+                    inner = self.expr(i + 3, end)
+                    if inner:
+                        res.append(("escaped", inner[0][1], last_text, inner[0][3]))
+                    i = end + 1; continue
+                if t[i + 1][1].lower() in PHP_SQL_SAFE_CALLS:
+                    i = end + 1; continue
+                i += 2; continue
+            if k == "op" and v in ("->", "?->") and i + 1 < b and t[i + 1][0] == "id":
+                i += 2; continue                      # Eigenschaft $obj->name
+            if k == "str":
+                text, interp = v
+                if interp:
+                    for name, idx, before in php_interp_vars(text):
+                        if name in PHP_INPUTS:
+                            res.append(("interp", "$%s['%s']" % (name, idx) if idx else "$" + name, before, None))
+                        elif name in self.taint:
+                            tn = self.taint[name]
+                            res.append(("escaped" if tn[4] else "interp", "$" + name, before, tn))
+                last_text = text
+                i += 1; continue
+            if k == "var":
+                name = v
+                j = i + 1
+                if name in PHP_INPUTS:
+                    src = "$%s" % name
+                    if j < b and t[j][1] == "[" and t[j][0] == "op":
+                        e = php_close(t, j)
+                        key = "".join(x[1][0] if x[0] == "str" else str(x[1]) for x in t[j + 1:e])
+                        src += "['%s']" % key if key else ""
+                        j = e + 1
+                    res.append(("concat" if self.after_dot(i, a) else "raw", src, last_text, None))
+                    i = j; continue
+                tainted = self.taint.get(name)
+                if j < b and t[j][0] == "op" and t[j][1] == "[":
+                    j = php_close(t, j) + 1           # $map[$_GET['x']] liefert einen Wert aus $map
+                if tainted:
+                    res.append(("escaped" if tainted[4] else "concat" if self.after_dot(i, a) else "raw", "$" + name, last_text, tainted))
+                i = j; continue
+            i += 1
+        return res
+
+    def after_dot(self, i, a):
+        t = self.t
+        return (i > a and t[i - 1] == ("op", ".", t[i - 1][2])) or (i + 1 < len(t) and t[i + 1][0] == "op" and t[i + 1][1] == ".")
+
+    def skip_operand(self, i, b):
+        t = self.t
+        if i < b and t[i][0] == "var":
+            i += 1
+            while i < b and t[i][0] == "op" and t[i][1] in ("[", "->"):
+                i = php_close(t, i) + 1 if t[i][1] == "[" else i + 2
+            return i
+        if i < b and t[i][0] == "op" and t[i][1] == "(":
+            return php_close(t, i) + 1
+        if i < b and t[i][0] == "id" and i + 1 < b and t[i + 1][1] == "(":
+            return php_close(t, i + 1) + 1
+        return i + 1
+
+    def stmt_end(self, i):
+        t, depth = self.t, 0
+        while i < len(t):
+            k, v, _ = t[i]
+            if k == "op":
+                if v in "([{":
+                    depth += 1
+                elif v in ")]}":
+                    if depth == 0:
+                        return i
+                    depth -= 1
+                elif v == ";" and depth == 0:
+                    return i
+            i += 1
+        return i
+
+    def args(self, o):
+        """Argument-Bereiche (a, b) innerhalb der Klammer bei toks[o]."""
+        t, e = self.t, php_close(self.t, o)
+        out, depth, start = [], 0, o + 1
+        for j in range(o + 1, e):
+            k, v, _ = t[j]
+            if k == "op" and v in "([{":
+                depth += 1
+            elif k == "op" and v in ")]}":
+                depth -= 1
+            elif k == "op" and v == "," and depth == 0:
+                out.append((start, j)); start = j + 1
+        if start < e:
+            out.append((start, e))
+        return out
+
+    # --- ein Treffer im SQL-Text
+    def judge(self, ln, hits, via=None):
+        for kind, src, before, origin in hits:
+            if kind == "escaped":
+                if re.search(r"['\"]\s*$", before or ""):
+                    continue                          # maskiert und in Anführungszeichen: sicher
+                self.hits.append((ln, "HOCH", "%s maskiert, steht im SQL aber ohne Anführungszeichen – Maskieren schützt dort nicht"
+                                  % src + (" (aus %s, Zeile %d)" % (origin[2], origin[0]) if origin else "")))
+                return
+            ident = bool(SQL_IDENT_CTX.search(before or "")) or bool(origin and origin[3])
+            if origin and kind == "raw" and origin[1].startswith("SQL-Text"):
+                why = "%s (Zeile %d)" % (origin[1], origin[0])
+            elif origin:
+                why = {"interp": "Variable %s im SQL-String eingesetzt" % src, "concat": "Variable %s im SQL-String verkettet" % src,
+                       "raw": "Variable %s als SQL-Text übergeben" % src}[kind]
+                why += " (enthält %s, Zeile %d)" % (origin[2], origin[0])
+            else:
+                why = {"interp": "%s im SQL-String eingesetzt" % src, "concat": "%s im SQL-String verkettet" % src,
+                       "raw": "%s als SQL-Text übergeben" % src}[kind]
+            if via:
+                why += " – über %s" % via
+            if ident:
+                self.hits.append((ln, "MITTEL", why + " – Spalten-/Tabellenname, Platzhalter greifen hier nicht"))
+            else:
+                self.hits.append((ln, "HOCH", why))
+            return
+
+    def run(self):
+        t, i = self.t, 0
+        while i < len(t):
+            k, v, ln = t[i]
+            # Zuweisung $x = … / $x .= … / $x[...] = …
+            if k == "var" and v not in PHP_INPUTS:
+                j = i + 1
+                while j < len(t) and t[j][0] == "op" and t[j][1] == "[":
+                    j = php_close(t, j) + 1
+                if j < len(t) and t[j][0] == "op" and t[j][1] in ("=", ".=", "??="):
+                    e = self.stmt_end(j + 1)
+                    hits = self.expr(j + 1, e)
+                    stringy, depth = False, 0      # String-Literal auf oberster Ebene (nicht nur als Argument/Schlüssel)
+                    for x in t[j + 1:e]:
+                        if x[0] == "op" and x[1] in "([{":
+                            depth += 1
+                        elif x[0] == "op" and x[1] in ")]}":
+                            depth -= 1
+                        elif x[0] == "str" and depth == 0:
+                            stringy = True; break
+                    if stringy:   # maskierte Werte in Anführungszeichen machen den SQL-Text nicht unsicher
+                        hits = [h for h in hits if not (h[0] == "escaped" and re.search(r"['\"]\s*$", h[2] or ""))]
+                    if hits:
+                        kind, src, before, origin = hits[0]
+                        ident = bool(SQL_IDENT_CTX.search(before or "")) or bool(origin and origin[3])
+                        shown = src if not origin else "%s (aus %s)" % (src, origin[2])
+                        if kind == "escaped":
+                            shown += " – maskiert, aber ohne Anführungszeichen"
+                        reason = ("SQL-Text in $%s enthält %s" % (v, shown)) if stringy else "Eingabe"
+                        esc = all(h[0] == "escaped" for h in hits)
+                        self.taint[v] = (ln, reason, src if not origin else origin[2], ident, esc and reason == "Eingabe")
+                    elif t[j][1] == "=" and j == i + 1:
+                        self.taint.pop(v, None)
+                    i = j + 1; continue
+            # foreach ($_POST as $k => $v)
+            if k == "id" and v.lower() == "foreach" and i + 1 < len(t) and t[i + 1][1] == "(":
+                e = php_close(t, i + 1)
+                as_i = next((x for x in range(i + 2, e) if t[x][0] == "id" and t[x][1].lower() == "as"), None)
+                if as_i and self.expr(i + 2, as_i):
+                    for x in range(as_i + 1, e):
+                        if t[x][0] == "var":
+                            self.taint[t[x][1]] = (ln, "Eingabe", "%s (foreach)" % self.expr(i + 2, as_i)[0][1], False, False)
+                i += 2; continue
+            # Datenbank-Aufrufe
+            call = None
+            if k == "id" and v.lower() in PHP_SQL_FUNCS and i + 1 < len(t) and t[i + 1][1] == "(" \
+                    and not (i > 0 and t[i - 1][0] == "op" and t[i - 1][1] in ("->", "::", "?->")) \
+                    and not (i > 0 and t[i - 1][0] == "id" and t[i - 1][1].lower() == "function"):
+                call, pos, o = v, PHP_SQL_FUNCS[v.lower()], i + 1
+            elif k == "op" and v in ("->", "?->", "::") and i + 2 < len(t) and t[i + 1][0] == "id" \
+                    and t[i + 1][1] in PHP_SQL_METHODS and t[i + 2][1] == "(":
+                call, pos, o, ln = "->" + t[i + 1][1], 0, i + 2, t[i + 1][2]
+            if call:
+                args = self.args(o)
+                if pos == -1:
+                    pos = 1 if len(args) > 1 else 0
+                if pos < len(args):
+                    a, b = args[pos]
+                    self.judge(ln, self.expr(a, b))
+                i = o + 1; continue
+            i += 1
+        return self.hits
+
+
+def php_sql_findings(src):
+    """[(zeile, stufe, grund)] für SQL-Injection-Stellen in einer PHP-Datei."""
+    try:
+        return PhpSqlScan(src).run()
+    except Exception:   # die Code-Analyse darf den Scan nie abbrechen
+        return []
 
 
 def scan_files(root, vh, known, budget):
@@ -1280,10 +1616,11 @@ def scan_files(root, vh, known, budget):
                     agg("MITTEL", "phpinfo()-Dateien im Webverzeichnis", "https://%s%s" % (site[0], site[2]) if site else p)
                 if DBROOT.search(txt):
                     agg("MITTEL", "PHP-Anwendung verbindet sich als MySQL-root", p)
+                for ln, sev, why in php_sql_findings(txt):
+                    agg(sev, "SQL-Injection möglich: Benutzereingaben im SQL-Text" if sev == "HOCH" else
+                        "SQL: Spalten- oder Tabellenname aus Benutzereingabe – prüfen", "%s:%d – %s" % (p, ln, why))
                 for i, line in enumerate(txt.splitlines(), 1):
-                    if SQLI.search(line):
-                        agg("MITTEL", "Möglicher SQL-Injection-Code: Benutzereingaben direkt im SQL-Befehl", "%s:%d" % (p, i))
-                    elif XSS.search(line) and "htmlspecialchars" not in line and "htmlentities" not in line \
+                    if XSS.search(line) and "htmlspecialchars" not in line and "htmlentities" not in line \
                             and "intval" not in line and "(int)" not in line:
                         agg("NIEDRIG", "Ungefilterte Ausgabe von Benutzereingaben (mögliches XSS)", "%s:%d" % (p, i))
 

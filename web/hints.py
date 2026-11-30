@@ -804,12 +804,25 @@ _H = [
         steps=["Eigenen Datenbankbenutzer nur für diese Datenbank anlegen:",
                "$ CREATE USER 'app'@'localhost' IDENTIFIED BY '<passwort>'; GRANT SELECT,INSERT,UPDATE,DELETE ON appdb.* TO 'app'@'localhost';",
                "Zugangsdaten in der Anwendung umstellen."], effort="15 Min")),
-    (r"^apps\|Möglicher SQL-Injection-Code", dict(
-        why="Benutzereingaben ($_GET, $_POST …) werden direkt in einen SQL-Befehl eingebaut. Damit lassen sich oft beliebige "
-            "Datenbankabfragen ausführen. Hinweis aus automatischer Code-Analyse – bitte jede Stelle ansehen.",
-        steps=["Vorbereitete Anweisungen verwenden:",
-               "$ $stmt = $pdo->prepare('SELECT * FROM schueler WHERE id = ?'); $stmt->execute([$_GET['id']]);",
-               "Bei mysqli: $stmt = $db->prepare('… WHERE id = ?'); $stmt->bind_param('i', $id);"], effort="1 Std")),
+    (r"^apps\|SQL-Injection möglich", dict(
+        why="Benutzereingaben ($_GET, $_POST, $_REQUEST, $_COOKIE oder daraus abgeleitete Variablen) gelangen in den SQL-Text "
+            "selbst – verkettet, in den String eingesetzt oder über eine Variable. Damit lassen sich oft beliebige Abfragen "
+            "ausführen. Hinter jeder Stelle steht, warum sie gemeldet wird. Werte, die getrennt über execute(), bindValue(), "
+            "bindParam(), bind_param() oder $wpdb->prepare() übergeben werden, meldet ubusec nicht.",
+        steps=["Fester SQL-Text mit Platzhalter, Wert getrennt übergeben:",
+               "$ $st = $pdo->prepare('SELECT * FROM schueler WHERE id = ?'); $st->execute([$_GET['id']]);",
+               "Bei mysqli: $st = $db->prepare('… WHERE id = ?'); $st->bind_param('i', $id); $st->execute();",
+               "prepare() schützt nur, wenn der SQL-Text darin keine Variablen enthält – prepare(\"… id=\" . $id) ist genauso unsicher.",
+               "Maskieren (mysqli_real_escape_string, esc_sql) hilft nur innerhalb von Anführungszeichen, nie bei Zahlen."],
+        effort="1 Std")),
+    (r"^apps\|SQL: Spalten- oder Tabellenname aus Benutzereingabe", dict(
+        why="Spalten-, Tabellennamen und ORDER BY/ASC/DESC lassen sich nicht über Platzhalter übergeben. Kommt der Wert aus "
+            "einer Eingabe, muss er gegen eine feste Liste erlaubter Werte geprüft werden – das kann ubusec nicht sicher erkennen.",
+        steps=["Nur Werte aus einer festen Liste zulassen:",
+               "$ $sort = match ($_GET['sort'] ?? '') { 'name' => 'name', 'datum' => 'created', default => 'id' };",
+               "$ $dir = ($_GET['dir'] ?? '') === 'desc' ? 'DESC' : 'ASC';",
+               "Wird schon so geprüft (z. B. mit in_array(..., true)), ist die Meldung ein Fehlalarm."],
+        effort="15 Min")),
     (r"^apps\|Ungefilterte Ausgabe von Benutzereingaben", dict(
         why="Eingaben werden ungefiltert ausgegeben – damit lässt sich fremdes JavaScript in die Seite schleusen (XSS).",
         steps=["Ausgaben immer maskieren:", "$ echo htmlspecialchars($_GET['name'], ENT_QUOTES, 'UTF-8');"], effort="15 Min")),

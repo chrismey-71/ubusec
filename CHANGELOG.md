@@ -2,6 +2,24 @@
 
 Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINOR.PATCH.
 
+## 1.6.3 – 2026-11-30
+
+- **Genauere SQL-Injection-Erkennung in eigenem PHP-Code.** Statt einer Zeilen-Regel („$_POST und SQL in derselben
+  Zeile“) zerlegt ubusec den Code jetzt in Bestandteile, verfolgt Benutzereingaben über Zuweisungen – auch über
+  mehrere Zeilen – und prüft nur den SQL-Text, der an die Datenbank geht.
+  - Nicht mehr gemeldet: vorbereitete Anweisungen mit festem SQL-Text und Platzhaltern, bei denen die Werte über
+    execute(), bindValue(), bindParam(), bind_param() oder $wpdb->prepare() übergeben werden; Werte, die mit (int),
+    intval() o. Ä. zur Zahl gemacht, mit quote() maskiert oder aus einer festen Auswahl (match, Zuordnungsliste)
+    genommen werden; Kommentare und HTML.
+  - Weiter gemeldet (hoch): Eingaben, die in den SQL-Text verkettet oder eingesetzt werden – auch innerhalb von
+    prepare() und über Variablen wie $sql –, bei query(), exec(), mysqli_query(), mysql_query() oder $wpdb-Abfragen
+    ohne $wpdb->prepare(); maskierte Werte, die im SQL ohne Anführungszeichen stehen.
+  - Neu (mittel, „prüfen“): Spalten- oder Tabellennamen aus Eingaben (z. B. ORDER BY $sort), weil Platzhalter dort
+    nicht greifen.
+  - Jede Stelle nennt den Grund, z. B. „$_GET['id'] im SQL-String verkettet“ oder „SQL-Text in $sql enthält $where
+    (aus $_GET['filter'])“.
+  - Testdateien mit sicheren und unsicheren Beispielen: `python3 tests/test_sqli.py`.
+
 ## 1.6.2 – 2026-11-29
 
 - **Collabora nach einem App-Update kein Einbruchsalarm mehr:** Aktualisiert Nextcloud den Built-in CODE Server,
