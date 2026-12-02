@@ -746,6 +746,40 @@ _H = [
         why="Mit bekannten Benutzernamen muss ein Angreifer nur noch das Passwort raten.",
         steps=["Starke Passwörter und Zwei-Faktor-Anmeldung für alle Admins (z. B. Plugin „Two Factor“).",
                "REST-Endpunkt für Gäste sperren, z. B. mit einem Sicherheits-Plugin."], effort="15 Min")),
+    (r"^apps\|Nextcloud: Built-in CODE Server mit aktiv ausgenutzter", dict(
+        why="Über proxy.php des Built-in CODE Servers lassen sich ohne Anmeldung Befehle auf dem Server ausführen. "
+            "Angreifer legen damit eine Hintertür (PHP-Datei) im App-Ordner an und suchen danach Passwörter und Schlüssel.",
+        steps=["Sofort aktualisieren: sudo -u <benutzer> php occ app:update richdocumentscode",
+               "Klappt das nicht oder wird Nextcloud Office nicht gebraucht: sudo -u <benutzer> php occ app:disable richdocumentscode",
+               "Danach auf Hintertüren prüfen – ubusec meldet sie beim nächsten Scan; oder: ls -la <nextcloud>/apps/richdocumentscode/*.php",
+               "Ein Update entfernt eine schon angelegte Hintertür nicht."],
+        effort="10 Min", alarm=True)),
+    (r"^apps\|Nextcloud: Hintertür \(Webshell\)", dict(
+        why="Diese PHP-Datei gehört nicht zur App. Über sie kann jeder Befehle als Benutzer der Website ausführen – "
+            "mit Zugriff auf alle Nextcloud-Daten, config.php (Datenbank-Passwort) und weitere Dateien dieses Benutzers.",
+        steps=["Datei NICHT einfach löschen, sondern sichern: sudo mkdir -p /root/beweise && sudo cp -p <datei> /root/beweise/",
+               "Website sofort sperren: sudo -u <benutzer> php occ maintenance:mode --on",
+               "Zugriffsprotokoll prüfen, ob sie aufgerufen wurde: grep -h '<dateiname>' /var/log/virtualmin/*_access_log*",
+               "Wurde sie aufgerufen (Status 200): Datenbank-Passwort, Nextcloud-Admin-Passwörter, App-Passwörter und "
+               "SSH-Schlüssel dieses Benutzers wechseln; nach weiteren neuen Dateien suchen: "
+               "sudo find /home/<benutzer> -newer <datei> -type f -name '*.php'",
+               "App aktualisieren, Datei entfernen, Wartungsmodus aus."],
+        effort="2 Std", alarm=True)),
+    (r"^apps\|Hintertür im Built-in CODE Server wurde erfolgreich", dict(
+        why="Eine Hintertür hat mit Status 200 geantwortet – Befehle wurden sehr wahrscheinlich ausgeführt.",
+        steps=["Website sperren (occ maintenance:mode --on), Spuren sichern, Notfall-Hinweise in ubusec befolgen.",
+               "Alle Passwörter und Schlüssel wechseln, auf die der Website-Benutzer Zugriff hatte."],
+        effort="halber Tag", alarm=True)),
+    (r"^apps\|Angriffsversuche auf die Lücke im Built-in CODE Server", dict(
+        why="Automatisierte Angriffe suchen nach Nextcloud-Servern mit dem Built-in CODE Server. Solange die App aktuell ist "
+            "(ab 26.4.303) und keine Hintertür gefunden wurde, liefen sie ins Leere – sie belasten aber den Server.",
+        steps=["Angreifer sperren (firewalld): sudo firewall-cmd --permanent --add-rich-rule='rule family=\"ipv4\" source address=\"<IP>\" drop' && sudo firewall-cmd --reload",
+               "Mit ufw: sudo ufw insert 1 deny from <IP>",
+               "Dauerhaft mit fail2ban: Filter /etc/fail2ban/filter.d/collabora-proxy.conf mit "
+               "failregex = ^<HOST> .*\"[A-Z]+ [^\"]*richdocumentscode/(proxy\\.php[^\"]*(\\$\\(|IFS|%%2e%%2e|\\.\\./)|(CyRoute_|shx|shrf)) "
+               "und eine Jail mit logpath = /var/log/virtualmin/*_access_log, maxretry = 1, bantime = 1w",
+               "Prüfen, dass die App aktuell ist: sudo -u <benutzer> php occ app:list | grep richdocumentscode"],
+        effort="10 Min")),
     (r"^apps\|Nextcloud-Version erhält keine", dict(
         why="Diese Nextcloud-Version bekommt keine Sicherheitsupdates mehr.",
         steps=["Backup anlegen, dann schrittweise je eine Hauptversion aktualisieren (Verwaltung → Übersicht → Updater).",

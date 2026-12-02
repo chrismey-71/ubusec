@@ -1070,6 +1070,77 @@ def nc_unwritable(path, datadir):
     return foreign, readonly
 
 
+# Built-in CODE Server (richdocumentscode): Befehlsausführung über proxy.php, seit September 2026 aktiv ausgenutzt
+CODE_FIXED = "26.4.303"          # CVE-2026-110447 (behoben in 26.4.303; frühere Lücke CVE-2025-66208 in 25.4.702)
+CODE_SHELL_RX = re.compile(r"^(CyRoute_[\w-]*|shx\w*|shrf\w*)\.php$", re.I)
+CODE_ATTACK_RX = re.compile(r'"[A-Z]+ ([^" ]*richdocumentscode/proxy\.php[^" ]*) [^"]*" (\d{3})')
+CODE_SHELL_REQ_RX = re.compile(r'"[A-Z]+ ([^" ]*richdocumentscode/(?:CyRoute_[\w-]*|shx\w*|shrf\w*)\.php[^" ]*) [^"]*" (\d{3})', re.I)
+
+
+def check_richdocumentscode(path, label):
+    app = os.path.join(path, "apps", "richdocumentscode")
+    if not os.path.isdir(app):
+        return
+    m = re.search(r"<version>([^<]+)</version>", read(os.path.join(app, "appinfo", "info.xml")))
+    ver = m.group(1).strip() if m else None
+    if ver and vt(ver) < vt(CODE_FIXED):
+        agg("KRITISCH", "Nextcloud: Built-in CODE Server mit aktiv ausgenutzter Sicherheitslücke (CVE-2026-110447)",
+            "%s – richdocumentscode %s, behoben ab %s" % (label, ver, CODE_FIXED))
+    # Hintertüren, die die Angriffe in den App-Ordner schreiben
+    try:
+        names = os.listdir(app)
+    except OSError:
+        names = []
+    for n in names:
+        f = os.path.join(app, n)
+        if not n.lower().endswith(".php") or not os.path.isfile(f) or n == "proxy.php":
+            continue
+        body = read(f, 20000)
+        if CODE_SHELL_RX.match(n) or re.search(r"(shell_exec|system|passthru|exec|popen)\s*\(\s*\$_(GET|POST|REQUEST)", body):
+            agg("KRITISCH", "Nextcloud: Hintertür (Webshell) im Ordner des Built-in CODE Servers", "%s – %s (Besitzer %s, geändert %s)"
+                % (label, f, owner(f) or "?", time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(f)))))
+
+
+def code_attack_logs():
+    """Angriffsversuche auf proxy.php in den Zugriffsprotokollen der Websites (letzte ~20 MB je Datei)."""
+    files = sorted(glob.glob("/var/log/virtualmin/*_access_log") + glob.glob("/var/log/virtualmin/*_access_log.1")
+                   + glob.glob("/var/log/apache2/*access*.log") + glob.glob("/var/log/apache2/*access*.log.1"))
+    tries, shells = {}, []
+    for fn in files:
+        try:
+            with open(fn, "rb") as f:
+                f.seek(max(0, os.path.getsize(fn) - 20_000_000))
+                data = f.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        for line in data.splitlines():
+            if "richdocumentscode" not in line:
+                continue
+            ip = line.split(" ", 1)[0]
+            m = CODE_SHELL_REQ_RX.search(line)
+            if m:
+                shells.append((ip, m.group(2), m.group(1)[:90], re.search(r"\[([^\]:]+)", line)))
+                continue
+            m = CODE_ATTACK_RX.search(line)
+            if m and re.search(r"\$\(|\$\{IFS\}|%24%28|%2e%2e|\.\./|base64", m.group(1), re.I):
+                d = re.search(r"\[([^\]:]+)", line)
+                t = tries.setdefault(ip, [0, d.group(1) if d else "?", d.group(1) if d else "?"])
+                t[0] += 1
+                t[2] = d.group(1) if d else t[2]
+    hit = [x for x in shells if x[1] == "200"]
+    if hit:
+        add("KRITISCH", "Hintertür im Built-in CODE Server wurde erfolgreich aufgerufen",
+            *["%s – %s (Status 200, %s)" % (ip, url, d.group(1) if d else "?") for ip, _, url, d in hit[:10]],
+            "Sofort: Server vom Netz nehmen oder Website sperren, Spuren sichern, Notfall-Hinweise befolgen")
+    if tries or shells:
+        ips = sorted(set(tries) | {x[0] for x in shells})
+        det = ["%s – %d Versuch(e), %s bis %s" % (ip, tries[ip][0], tries[ip][1], tries[ip][2]) if ip in tries
+               else "%s – Aufruf einer Hintertür (abgewiesen)" % ip for ip in ips[:12]]
+        if shells and not hit:
+            det.append("Aufrufe der Hintertür: %d, alle abgewiesen (404) – der Angriff hatte keinen Erfolg" % len(shells))
+        add("MITTEL" if not hit else "HOCH", "Angriffsversuche auf die Lücke im Built-in CODE Server (CVE-2026-110447)", *det)
+
+
 def check_nextcloud(path, vh):
     site = url_for(path, vh)
     label = site[0] + (site[2] if site[2] != "/" else "") if site else path
@@ -1081,6 +1152,7 @@ def check_nextcloud(path, vh):
             agg("HOCH", "Nextcloud-Version erhält keine Sicherheitsupdates mehr", "%s – Nextcloud %s (Support endete %s)" % (label, ver, e["eol"]))
         elif e and e.get("latest") and vt(ver) < vt(e["latest"]):
             agg("MITTEL", "Nextcloud-Wartungsupdate verfügbar", "%s – %s → %s" % (label, ver, e["latest"]))
+    check_richdocumentscode(path, label)
     cfg = read(os.path.join(path, "config", "config.php"))
     if re.search(r"'debug'\s*=>\s*true", cfg):
         agg("MITTEL", "Nextcloud: Debug-Modus aktiv", label)
@@ -1729,6 +1801,7 @@ def mod_apps(raw, full):
         result["wordpress"].append(check_wordpress(p, vh))
     for p in apps["nextcloud"]:
         result["nextcloud"].append(check_nextcloud(p, vh))
+    code_attack_logs()
     for p in apps["mautic"]:
         result["mautic"].append(check_mautic(p, vh))
     for p in apps["roundcube"]:

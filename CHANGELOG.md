@@ -2,6 +2,18 @@
 
 Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINOR.PATCH.
 
+## 1.6.4 – 2026-12-02
+
+- **Built-in CODE Server (Nextcloud Office): aktiv ausgenutzte Lücke CVE-2026-110447.** Über proxy.php lassen sich ohne
+  Anmeldung Befehle ausführen; Angreifer legen damit eine PHP-Hintertür im App-Ordner an.
+  - Kritisch, wenn `richdocumentscode` älter als 26.4.303 ist.
+  - Kritisch, wenn im App-Ordner eine Hintertür liegt (`CyRoute_*.php`, `shx*.php`, `shrf*.php` oder eine PHP-Datei,
+    die Befehle aus `$_GET`/`$_POST` ausführt).
+  - Die Zugriffsprotokolle der Websites werden nach Angriffsversuchen durchsucht: angreifende Adressen mit Zeitraum,
+    ob Hintertüren aufgerufen wurden und ob sie geantwortet haben (Status 200 → kritisch, sonst „abgewiesen“).
+  - Hinweise mit Befehlen zum Aktualisieren, Sperren der Angreifer (firewalld, ufw, fail2ban-Filter) und zum
+    Vorgehen, falls eine Hintertür gefunden wird.
+
 ## 1.6.3 – 2026-11-30
 
 - **Genauere SQL-Injection-Erkennung in eigenem PHP-Code.** Statt einer Zeilen-Regel („$_POST und SQL in derselben
