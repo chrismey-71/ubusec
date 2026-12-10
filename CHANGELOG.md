@@ -2,7 +2,12 @@
 
 Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINOR.PATCH.
 
-## 1.6.4 – 2026-12-02
+## 1.6.4 – 2026-12-10
+
+- **SQL-Injection-Erkennung: keine Fehlalarme mehr bei Eingaben, die nur in einer Bedingung stehen.** Vergleiche
+  (`isset($_GET['x']) && $_GET['x'] === '1'`, `!empty(...)`) ergeben true/false, und bei `Bedingung ? 'A' : 'B'`
+  sowie `match (...) { ... => 'A' }` landen nur die festen Ergebnisse im SQL – die Eingabe selbst nicht. Weiter
+  gemeldet wird, wenn die Eingabe in einem der Zweige steht (`isset($_GET['f']) ? $_GET['f'] : '1=1'`, `$_POST['q'] ?: 'x'`).
 
 - **Built-in CODE Server (Nextcloud Office): aktiv ausgenutzte Lücke CVE-2026-110447.** Über proxy.php lassen sich ohne
   Anmeldung Befehle ausführen; Angreifer legen damit eine PHP-Hintertür im App-Ordner an.

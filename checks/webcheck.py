@@ -1303,7 +1303,7 @@ PHP_SQL_SAFE_CALLS = {"intval", "floatval", "boolval", "abs", "round", "floor", 
                       "mysqli_real_escape_string", "mysql_real_escape_string", "real_escape_string", "escape_string",
                       "esc_sql", "quote", "pg_escape_string", "pg_escape_literal", "pg_escape_identifier", "sqlite_escape_string",
                       "md5", "sha1", "hash", "password_hash", "crc32", "is_numeric", "ctype_digit", "isset", "empty",
-                      "in_array", "array_key_exists", "match", "prepare", "date", "time", "uniqid", "random_int", "bin2hex"}
+                      "in_array", "array_key_exists", "prepare", "date", "time", "uniqid", "random_int", "bin2hex"}
 # Aufrufe, die SQL an die Datenbank geben: Name → Position des SQL-Arguments (bei Funktionen mit Verbindung vorn)
 PHP_SQL_FUNCS = {"mysqli_query": 1, "mysqli_multi_query": 1, "mysqli_real_query": 1, "mysqli_prepare": 1,
                  "mysql_query": 0, "mysql_unbuffered_query": 0, "mysql_db_query": 1, "pg_query": -1, "pg_send_query": -1,
@@ -1414,14 +1414,87 @@ class PhpSqlScan:
         self.hits = []           # (Zeile, Stufe, Grund)
 
     # --- Ausdruck auswerten: Liste der Benutzereingaben, die im Ergebnis-Text landen
+    def top_split(self, a, b):
+        """Bedingung ? A : B auf oberster Ebene: (Index von ?, Index von :) oder None."""
+        t, depth, q, nest = self.t, 0, None, 0
+        for j in range(a, b):
+            k, v, _ = t[j]
+            if k != "op":
+                continue
+            if v in "([{":
+                depth += 1
+            elif v in ")]}":
+                depth -= 1
+            elif depth == 0 and v == "?":
+                if q is None:
+                    q = j
+                else:
+                    nest += 1
+            elif depth == 0 and v == ":" and q is not None:
+                if nest:
+                    nest -= 1
+                else:
+                    return q, j
+        return None
+
+    def top_boolean(self, a, b):
+        """Vergleich oder logische Verknüpfung auf oberster Ebene: das Ergebnis ist true/false, kein Text."""
+        t, depth = self.t, 0
+        for j in range(a, b):
+            k, v, _ = t[j]
+            if k == "op" and v in "([{":
+                depth += 1
+            elif k == "op" and v in ")]}":
+                depth -= 1
+            elif depth == 0 and ((k == "op" and v in ("==", "!=", "<", ">", "<=", ">=", "!")) or
+                                 (k == "op" and v in "&|" and j + 1 < b and t[j + 1] == ("op", v, t[j + 1][2])) or
+                                 (k == "id" and v.lower() in ("and", "or", "xor", "instanceof"))):
+                return True
+        return False
+
     def expr(self, a, b):
-        t, res, i, last_text = self.t, [], a, ""
+        t = self.t
+        # Bedingung ? A : B – nur A und B landen im Ergebnis; bei „X ?: B“ auch X
+        sp = self.top_split(a, b)
+        if sp:
+            q, c = sp
+            first = self.expr(a, q) if c == q + 1 else self.expr(q + 1, c)
+            return first + self.expr(c + 1, b)
+        # Vergleiche liefern true/false
+        if self.top_boolean(a, b):
+            return []
+        res, i, last_text = [], a, ""
         while i < b:
             k, v, ln = t[i]
             if k == "op" and v == "(" and i + 2 < b and t[i + 1][0] == "id" and t[i + 1][1].lower() in PHP_CASTS \
                     and t[i + 2] == ("op", ")", t[i + 2][2]):
                 # (int)$x – der folgende Operand ist eine Zahl
                 i = self.skip_operand(i + 3, b); continue
+            if k == "op" and v == "(":                # Klammerausdruck: eigene Auswertung (Bedingung ? A : B darin)
+                end = php_close(t, i)
+                inner = self.expr(i + 1, min(end, b))
+                res += [(kk, ss, bb if bb else last_text, oo) for kk, ss, bb, oo in inner]
+                i = end + 1; continue
+            if k == "id" and v.lower() == "match" and i + 1 < b and t[i + 1][1] == "(":
+                e1 = php_close(t, i + 1)
+                if e1 + 1 < b and t[e1 + 1][1] == "{":
+                    e2 = php_close(t, e1 + 1)
+                    # nur die Ergebnisse der Zweige („… => ERGEBNIS,“), nicht die Vergleichswerte
+                    j, depth, start = e1 + 2, 0, None
+                    while j < e2:
+                        kk, vv, _ = t[j]
+                        if kk == "op" and vv in "([{":
+                            depth += 1
+                        elif kk == "op" and vv in ")]}":
+                            depth -= 1
+                        elif depth == 0 and kk == "op" and vv == "=>":
+                            start = j + 1
+                        elif depth == 0 and kk == "op" and vv == "," and start is not None:
+                            res += self.expr(start, j); start = None
+                        j += 1
+                    if start is not None:
+                        res += self.expr(start, e2)
+                    i = e2 + 1; continue
             if k == "id" and i + 1 < b and t[i + 1][0] == "op" and t[i + 1][1] == "(":
                 end = php_close(t, i + 1)
                 fn = v.split("\\")[-1].lower()

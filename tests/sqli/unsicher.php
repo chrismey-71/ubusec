@@ -38,6 +38,12 @@ foreach ($_POST['ids'] as $id) {
 $uid = mysqli_real_escape_string($conn, $_POST['id']);
 mysqli_query($conn, "SELECT * FROM users WHERE user_id = $uid");                // ERWARTET: HOCH
 
+// Bedingung ? A : B – die Eingabe steckt in einem Zweig
+$filter = isset($_GET['f']) ? $_GET['f'] : '1=1';
+$pdo->query("SELECT * FROM t WHERE $filter");                                   // ERWARTET: HOCH
+$q2 = $_POST['q'] ?: 'x';
+$pdo->query("SELECT * FROM t WHERE name = '$q2'");                              // ERWARTET: HOCH
+
 // Grenzfälle: Spalten- und Tabellennamen – Platzhalter greifen hier nicht
 $sort = $_GET['sort'];
 $pdo->query("SELECT * FROM t ORDER BY $sort");                                  // ERWARTET: MITTEL
