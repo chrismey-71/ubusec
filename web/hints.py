@@ -777,8 +777,8 @@ _H = [
                "Mit ufw: sudo ufw insert 1 deny from <IP>",
                "Dauerhaft und automatisch mit fail2ban – Filter /etc/fail2ban/filter.d/collabora-proxy.conf:",
                "$ [Definition]",
-               "$ failregex = ^<HOST> \\S+ \\S+ \\[[^\\]]+\\] \"(?=[^\"]*richdocumentscode/proxy\\.php)(?=[^\"]*(?:\\$\\(|\\$\\{IFS\\}|%%24%%28|\\.\\./|%%2e%%2e))[A-Z]+ ",
-               "$             ^<HOST> \\S+ \\S+ \\[[^\\]]+\\] \"[A-Z]+ [^\"]*richdocumentscode/(?:CyRoute_|shx|shrf)[^\"/]*\\.php",
+               "$ failregex = ^<HOST> \\S+ \\S+ \\[[^\\]]*\\] \"(?=[^\"]*richdocumentscode/proxy\\.php)(?=[^\"]*(?:\\$\\(|\\$\\{IFS\\}|%%24%%28|\\.\\./|%%2e%%2e))[A-Z]+ ",
+               "$             ^<HOST> \\S+ \\S+ \\[[^\\]]*\\] \"[A-Z]+ [^\"]*richdocumentscode/(?:CyRoute_|shx|shrf)[^\"/]*\\.php",
                "$ ignoreregex =",
                "Jail /etc/fail2ban/jail.d/collabora-proxy.conf: [collabora-proxy] enabled = true, port = http,https, "
                "filter = collabora-proxy, logpath = /var/log/virtualmin/*_access_log, backend = auto, maxretry = 1, findtime = 1d, bantime = 1w – "

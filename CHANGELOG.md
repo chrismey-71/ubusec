@@ -7,6 +7,9 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 - **fail2ban-Hinweis zu den Collabora-Angriffen: `backend = auto` in der Jail.** Ohne diese Zeile liest fail2ban
   auf neueren Ubuntu-Versionen nur das systemd-Journal und sieht die Apache-Protokolle nicht – der Status zeigt
   dann „Journal matches“ statt „File list“, und es wird nie gesperrt.
+- **fail2ban-Filter korrigiert:** fail2ban entfernt Datum und Uhrzeit aus der Zeile, bevor der Filter greift; aus
+  `[06/Dec/2026:00:08:48 +0100]` werden leere Klammern. Der Filter verlangte dort mindestens ein Zeichen und erkannte
+  deshalb keinen Angriff. Er akzeptiert jetzt auch leere Klammern (`\[[^\]]*\]`).
 
 ## 1.6.5 – 2026-12-11
 
