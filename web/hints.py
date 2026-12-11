@@ -775,9 +775,16 @@ _H = [
             "(ab 26.4.303) und keine Hintertür gefunden wurde, liefen sie ins Leere – sie belasten aber den Server.",
         steps=["Angreifer sperren (firewalld): sudo firewall-cmd --permanent --add-rich-rule='rule family=\"ipv4\" source address=\"<IP>\" drop' && sudo firewall-cmd --reload",
                "Mit ufw: sudo ufw insert 1 deny from <IP>",
-               "Dauerhaft mit fail2ban: Filter /etc/fail2ban/filter.d/collabora-proxy.conf mit "
-               "failregex = ^<HOST> .*\"[A-Z]+ [^\"]*richdocumentscode/(proxy\\.php[^\"]*(\\$\\(|IFS|%%2e%%2e|\\.\\./)|(CyRoute_|shx|shrf)) "
-               "und eine Jail mit logpath = /var/log/virtualmin/*_access_log, maxretry = 1, bantime = 1w",
+               "Dauerhaft und automatisch mit fail2ban – Filter /etc/fail2ban/filter.d/collabora-proxy.conf:",
+               "$ [Definition]",
+               "$ failregex = ^<HOST> \\S+ \\S+ \\[[^\\]]+\\] \"(?=[^\"]*richdocumentscode/proxy\\.php)(?=[^\"]*(?:\\$\\(|\\$\\{IFS\\}|%%24%%28|\\.\\./|%%2e%%2e))[A-Z]+ ",
+               "$             ^<HOST> \\S+ \\S+ \\[[^\\]]+\\] \"[A-Z]+ [^\"]*richdocumentscode/(?:CyRoute_|shx|shrf)[^\"/]*\\.php",
+               "$ ignoreregex =",
+               "Jail /etc/fail2ban/jail.d/collabora-proxy.conf: [collabora-proxy] enabled = true, port = http,https, "
+               "filter = collabora-proxy, logpath = /var/log/virtualmin/*_access_log, maxretry = 1, findtime = 1d, bantime = 1w – "
+               "bei firewalld zusätzlich banaction = firewallcmd-rich-rules",
+               "Testen: sudo fail2ban-regex /var/log/virtualmin/<domain>_access_log /etc/fail2ban/filter.d/collabora-proxy.conf – "
+               "dann sudo systemctl reload fail2ban; sudo fail2ban-client status collabora-proxy",
                "Prüfen, dass die App aktuell ist: sudo -u <benutzer> php occ app:list | grep richdocumentscode"],
         effort="10 Min")),
     (r"^apps\|Nextcloud-Version erhält keine", dict(

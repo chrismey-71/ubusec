@@ -2,6 +2,14 @@
 
 Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINOR.PATCH.
 
+## 1.6.5 – 2026-12-11
+
+- **Korrigierter fail2ban-Filter im Hinweis zu den Collabora-Angriffen.** Der bisherige Filter suchte den
+  Schadcode nur hinter `proxy.php`; die Angriffe setzen ihn aber davor (`/x$(…)x/../apps/richdocumentscode/proxy.php`)
+  und wurden deshalb nicht gesperrt. Der neue Filter erkennt beide Formen, auch URL-kodiert, und lässt normale
+  Collabora-Zugriffe in Ruhe. Der Hinweis zeigt Filter und Jail jetzt vollständig, mit `banaction` für firewalld und
+  dem Testbefehl `fail2ban-regex`.
+
 ## 1.6.4 – 2026-12-10
 
 - **Built-in CODE Server (Nextcloud Office): aktiv ausgenutzte Lücke CVE-2026-110447.** Über proxy.php lassen sich ohne
