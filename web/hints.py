@@ -781,8 +781,9 @@ _H = [
                "$             ^<HOST> \\S+ \\S+ \\[[^\\]]+\\] \"[A-Z]+ [^\"]*richdocumentscode/(?:CyRoute_|shx|shrf)[^\"/]*\\.php",
                "$ ignoreregex =",
                "Jail /etc/fail2ban/jail.d/collabora-proxy.conf: [collabora-proxy] enabled = true, port = http,https, "
-               "filter = collabora-proxy, logpath = /var/log/virtualmin/*_access_log, maxretry = 1, findtime = 1d, bantime = 1w – "
-               "bei firewalld zusätzlich banaction = firewallcmd-rich-rules",
+               "filter = collabora-proxy, logpath = /var/log/virtualmin/*_access_log, backend = auto, maxretry = 1, findtime = 1d, bantime = 1w – "
+               "bei firewalld zusätzlich banaction = firewallcmd-rich-rules. backend = auto ist nötig: neuere Ubuntu-Versionen "
+               "lesen sonst nur das systemd-Journal, und die Jail sieht die Apache-Protokolle nicht (Status zeigt dann „Journal matches“ statt „File list“).",
                "Testen: sudo fail2ban-regex /var/log/virtualmin/<domain>_access_log /etc/fail2ban/filter.d/collabora-proxy.conf – "
                "dann sudo systemctl reload fail2ban; sudo fail2ban-client status collabora-proxy",
                "Prüfen, dass die App aktuell ist: sudo -u <benutzer> php occ app:list | grep richdocumentscode"],
