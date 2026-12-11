@@ -10,6 +10,9 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 - **fail2ban-Filter korrigiert:** fail2ban entfernt Datum und Uhrzeit aus der Zeile, bevor der Filter greift; aus
   `[06/Dec/2026:00:08:48 +0100]` werden leere Klammern. Der Filter verlangte dort mindestens ein Zeichen und erkannte
   deshalb keinen Angriff. Er akzeptiert jetzt auch leere Klammern (`\[[^\]]*\]`).
+- Der Hinweis nennt außerdem, wie die bereits gemeldeten Angreifer einmal von Hand gesperrt werden
+  (`fail2ban-client set collabora-proxy banip <IP>`) – fail2ban wertet Protokollzeilen, die es schon gelesen hat,
+  nicht nachträglich aus.
 
 ## 1.6.5 – 2026-12-11
 

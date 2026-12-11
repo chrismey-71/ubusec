@@ -786,6 +786,8 @@ _H = [
                "lesen sonst nur das systemd-Journal, und die Jail sieht die Apache-Protokolle nicht (Status zeigt dann „Journal matches“ statt „File list“).",
                "Testen: sudo fail2ban-regex /var/log/virtualmin/<domain>_access_log /etc/fail2ban/filter.d/collabora-proxy.conf – "
                "dann sudo systemctl reload fail2ban; sudo fail2ban-client status collabora-proxy",
+               "Ältere Angriffe liest fail2ban nicht nach – die oben genannten Adressen einmal von Hand sperren: "
+               "sudo fail2ban-client set collabora-proxy banip <IP>",
                "Prüfen, dass die App aktuell ist: sudo -u <benutzer> php occ app:list | grep richdocumentscode"],
         effort="10 Min")),
     (r"^apps\|Nextcloud-Version erhält keine", dict(
