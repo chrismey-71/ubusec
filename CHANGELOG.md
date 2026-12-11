@@ -2,14 +2,19 @@
 
 Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINOR.PATCH.
 
+## 1.6.6 – 2026-12-11
+
+- **fail2ban-Hinweis zu den Collabora-Angriffen: `backend = auto` in der Jail.** Ohne diese Zeile liest fail2ban
+  auf neueren Ubuntu-Versionen nur das systemd-Journal und sieht die Apache-Protokolle nicht – der Status zeigt
+  dann „Journal matches“ statt „File list“, und es wird nie gesperrt.
+
 ## 1.6.5 – 2026-12-11
 
 - **Korrigierter fail2ban-Filter im Hinweis zu den Collabora-Angriffen.** Der bisherige Filter suchte den
   Schadcode nur hinter `proxy.php`; die Angriffe setzen ihn aber davor (`/x$(…)x/../apps/richdocumentscode/proxy.php`)
   und wurden deshalb nicht gesperrt. Der neue Filter erkennt beide Formen, auch URL-kodiert, und lässt normale
   Collabora-Zugriffe in Ruhe. Der Hinweis zeigt Filter und Jail jetzt vollständig, mit `banaction` für firewalld und
-  dem Testbefehl `fail2ban-regex`. Neu in der Jail: `backend = auto` – ohne liest fail2ban auf neueren Ubuntu-Versionen
-  nur das systemd-Journal und sieht die Apache-Protokolle nicht.
+  dem Testbefehl `fail2ban-regex`.
 
 ## 1.6.4 – 2026-12-10
 
