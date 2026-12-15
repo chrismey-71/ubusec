@@ -442,6 +442,14 @@ _H = [
         why="Malware löscht oft ihre eigene Datei, um nicht gefunden zu werden, und läuft im Speicher weiter.",
         steps=["$ ls -l /proc/<PID>/exe", "Bekanntes Programm nach Update? Dienst neu starten. Sonst: wie oben untersuchen."],
         effort="prüfen", alarm=True)),
+    (r"^rootkit\|Nextcloud-Hilfsprogramm läuft nach einem App-Update", dict(
+        why="Einige Nextcloud-Apps bringen ein eigenes Programm mit, z. B. notify_push (Push-Benachrichtigungen). Ein App-Update "
+            "ersetzt die Datei, das laufende Programm nutzt aber weiter die alte, gelöschte Version. ubusec hat geprüft: Am selben "
+            "Ort liegt eine neue Datei desselben Benutzers – kein Hinweis auf Schadsoftware.",
+        steps=["Dienst neu starten (Name steht in den Details): sudo systemctl restart <Dienst>",
+               "$ ps -o pid,unit,cmd -C notify_push",
+               "Prüfen: sudo ls -l /proc/$(pgrep -f apps/notify_push/bin | head -1)/exe – ohne „(deleted)“ ist es erledigt"],
+        effort="2 Min")),
     (r"^rootkit\|Collabora Online läuft nach einem App-Update", dict(
         why="Nextcloud hat den Built-in CODE Server aktualisiert, die alte Version läuft aber weiter aus ihrem /tmp-Ordner. "
             "Kein Sicherheitsproblem durch Fremde – nur die Sicherheitskorrekturen der neuen Version wirken noch nicht.",

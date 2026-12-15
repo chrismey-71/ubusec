@@ -2,6 +2,14 @@
 
 Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINOR.PATCH.
 
+## 1.6.7 – 2026-12-15
+
+- **Kein Einbruchsalarm mehr nach Updates von Nextcloud-Apps mit eigenem Programm (z. B. notify_push).** Das Update
+  ersetzt die Programmdatei, der laufende Prozess zeigt dann auf die alte, gelöschte Version – bisher „Prozesse laufen
+  aus gelöschten Dateien“ (hoch). Liegt am selben Ort unter `apps/<app>/bin/` wieder eine Datei desselben, nicht-root
+  Benutzers, meldet ubusec das jetzt nur noch als Hinweis „läuft nach einem App-Update noch in der alten Version“ mit
+  Dienstname und Befehl zum Neustart.
+
 ## 1.6.6 – 2026-12-11
 
 - **fail2ban-Hinweis zu den Collabora-Angriffen: `backend = auto` in der Jail.** Ohne diese Zeile liest fail2ban

@@ -17,7 +17,7 @@ umask 027
 export LC_ALL=C
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-UBUSEC_VERSION="1.6.6"
+UBUSEC_VERSION="1.6.7"
 SELF_PATH=$(readlink -f "$0")
 INSTALL_PATH=/usr/local/sbin/ubusec
 CONF_DIR=/etc/ubusec
@@ -1256,6 +1256,28 @@ heuristics() {
     (( ${#stale[@]} > 0 )) && add NIEDRIG rootkit "Collabora Online läuft nach einem App-Update noch in der alten Version" "${stale[@]}" \
       "Die neue Version startet erst, wenn die alte beendet ist. Beenden (ohne -9, dann räumt das AppImage seinen /tmp-Ordner selbst auf): sudo pkill -u <benutzer> -f 'appimage_extracted_|Collabora_Online.AppImage'" \
       "Danach in Nextcloud ein Dokument öffnen – der Built-in CODE Server startet neu. Prüfen: ls -d /tmp/appimage_extracted_* (der alte Ordner ist weg)"
+  fi
+  # Nextcloud-Apps mit eigenem Programm (z. B. notify_push): Ein App-Update ersetzt die Datei, der laufende Prozess
+  # zeigt dann auf die alte, gelöschte Version. Harmlos, wenn am selben Ort wieder eine Datei desselben Besitzers liegt.
+  if [ -s "$RAW/proc-deleted.txt" ]; then
+    local ncupd=() line pid exe real u owner unit
+    : >"$RAW/proc-deleted.n"
+    while IFS= read -r line; do
+      pid=${line#PID }; pid=${pid%%:*}
+      exe=$(readlink "/proc/$pid/exe" 2>/dev/null); real=${exe% (deleted)}
+      if [[ $exe == *" (deleted)" && $real =~ /apps/[a-z0-9_]+/bin/[^/]+/[^/]+$ ]] && [ -f "$real" ]; then
+        u=$(stat -c %U "/proc/$pid" 2>/dev/null); owner=$(stat -c %U "$real" 2>/dev/null)
+        if [ -n "$u" ] && [ "$u" != root ] && [ "$u" = "$owner" ]; then
+          unit=$(ps -o unit= -p "$pid" 2>/dev/null | tr -d ' '); [ "$unit" = - ] && unit=
+          ncupd+=("PID $pid: $real (Benutzer $u, neue Datei vom $(date -r "$real" '+%d.%m.%Y %H:%M')${unit:+, Dienst $unit})")
+          continue
+        fi
+      fi
+      echo "$line" >>"$RAW/proc-deleted.n"
+    done <"$RAW/proc-deleted.txt"
+    mv -f "$RAW/proc-deleted.n" "$RAW/proc-deleted.txt"
+    (( ${#ncupd[@]} > 0 )) && add NIEDRIG rootkit "Nextcloud-Hilfsprogramm läuft nach einem App-Update noch in der alten Version" "${ncupd[@]}" \
+      "Die App wurde aktualisiert, das Programm aber nicht neu gestartet. Neu starten: sudo systemctl restart <Dienst> (Dienst steht oben; ohne Dienst: Prozess beenden, Nextcloud startet ihn neu)"
   fi
   if [ -s "$RAW/proc-deleted.txt" ]; then take "$RAW/proc-deleted.txt" 8
     add HOCH rootkit "Prozesse laufen aus gelöschten Dateien außerhalb der Systempfade" "${ITEMS[@]}"
