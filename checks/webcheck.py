@@ -2111,7 +2111,7 @@ def mod_tools(raw, full):
     r = row["AIDE"]
     r["benefit"] = ("Überwacht alle Systemdateien – auch Konfigurationen und Programme, die zu keinem Paket gehören – und "
                     "meldet jede Änderung seit der letzten Freigabe. Ergänzt die Paketprüfung (dpkg), die nur Paketdateien kennt.")
-    r["cost"] = "Datenbank anlegen 10–60 Minuten einmalig; prüft beim Vollscan; nach Updates „Baseline übernehmen“."
+    r["cost"] = "Datenbank anlegen 10–60 Minuten einmalig; prüft beim Vollscan; nach Updates „Dateiänderungen übernehmen“."
     if r["present"]:
         db = "/var/lib/aide/aide.db"
         try:

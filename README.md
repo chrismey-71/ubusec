@@ -122,7 +122,7 @@ Nginx entsprechend: `proxy_pass http://127.0.0.1:8765;` plus
 - **Scan starten:** Schnellscan, Vollscan oder ausgewählte Bereiche – mit Live-Fortschritt. Der Scan läuft weiter, wenn du die Seite schließt, und lässt sich mit „Scan abbrechen“ jederzeit stoppen.
 - **Berichte:** alle Scans mit Filter nach Schweregrad und „nur neue“, Download als Text/HTML/JSON, Einsicht in die Rohausgaben jedes Werkzeugs.
 - **Empfehlungen:** alle offenen Punkte, nach Dringlichkeit gruppiert. Zu jedem Punkt: warum er wichtig ist, konkrete Schritte mit kopierbaren Befehlen, Aufwand, bei Einbruchsverdacht ein Notfallplan.
-- Aktionen: Bereich nach einer Korrektur **erneut prüfen**, geprüfte Fehlalarme **ausblenden**, Änderungen als neue **Baseline übernehmen**.
+- Aktionen: Bereich nach einer Korrektur **erneut prüfen**, geprüfte Fehlalarme **ausblenden**, geprüfte Änderungen **je Bereich als Baseline übernehmen**.
 
 ## Einstellungen in der Weboberfläche
 
@@ -153,7 +153,8 @@ sudo ubusec                     # Schnellscan
 sudo ubusec --full              # Vollscan
 sudo ubusec --only cve,rootkit  # gezielt
 sudo ubusec --last              # letzten Bericht anzeigen
-sudo ubusec --accept            # nach Prüfung: aktuellen Zustand als Baseline übernehmen
+sudo ubusec --accept            # zeigt offene Änderungen je Bereich (übernimmt nichts)
+sudo ubusec --accept ports      # nach Prüfung: nur diesen Bereich übernehmen (users sudo authkeys ports cron units suid dateien)
 sudo ubusec --help
 ```
 

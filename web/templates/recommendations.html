@@ -54,13 +54,10 @@
 
 {% if todo | selectattr('module', 'equalto', 'baseline') | list %}
 <section class="baseline-box">
-  <h2>Änderungen als neue Baseline übernehmen</h2>
-  <p>Wenn alle gemeldeten Änderungen (neue Konten, Schlüssel, Ports, Cronjobs …) von dir oder Virtualmin stammen, übernimm den aktuellen Zustand als neuen Ausgangspunkt. Danach meldet ubusec nur noch Änderungen ab jetzt.</p>
-  <form method="post" action="{{ url_for('accept_baseline') }}" class="stack-inline">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label class="check"><input type="checkbox" name="confirm" value="ja" required> <span>Ich habe alle Änderungen geprüft und sie sind beabsichtigt.</span></label>
-    <button class="btn">Baseline übernehmen</button>
-  </form>
+  <h2>Änderungen seit der Baseline</h2>
+  <p>Neue Konten, Schlüssel, Ports, Cronjobs … übernimmst du <b>je Bereich</b> im jeweiligen Befund oben („Diesen Bereich
+    übernehmen“) – erst nachdem du jeden Eintrag geprüft hast. Alles auf einmal zu übernehmen ist bewusst nicht möglich:
+    ein übersehenes fremdes Konto würde sonst als „gewollt“ gespeichert.</p>
 </section>
 {% endif %}
 

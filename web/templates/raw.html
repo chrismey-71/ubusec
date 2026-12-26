@@ -18,7 +18,7 @@
   <p class="small">Nach Paket-Updates ändern sich viele Dateien unter <code>/usr</code> und <code>/etc</code> – das ist erwartet. ubusec ordnet die Liste
     im Befund „AIDE: …“ bereits ein (durch Updates erklärt, Protokolle/Cache, Rest je Ordner). Verdächtig ist vor allem, was <b>nicht</b> durch
     Updates erklärt ist, z. B. neue Dateien in <code>/etc/cron.*</code>, <code>/usr/local/bin</code>, <code>/root/.ssh</code> oder geänderte Programme
-    ohne passendes Update. Sind alle Änderungen erklärbar: in den Empfehlungen „Baseline übernehmen“.</p>
+    ohne passendes Update. Sind alle Änderungen erklärbar: im Befund „Dateiänderungen übernehmen“.</p>
 </details>
 {% endif %}
 {% if text.strip() %}<pre class="raw">{{ text }}</pre>{% else %}<p class="muted">Die Datei ist leer.</p>{% endif %}

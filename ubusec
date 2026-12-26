@@ -972,8 +972,55 @@ BASE_SPECS=(
 
 write_baseline() {
   local spec name
-  for spec in "${BASE_SPECS[@]}"; do name=${spec%%|*}; "snap_$name" >"$BASE_DIR/$name"; done
+  for spec in "${BASE_SPECS[@]}"; do name=${spec%%|*}; "snap_$name" >"$BASE_DIR/$name"; date '+%F %T' >"$BASE_DIR/$name.date"; done
   date '+%F %T' >"$BASE_DIR/.created"
+}
+
+# Bereiche, die sich einzeln übernehmen lassen: die Baseline-Bereiche und „dateien“ (rkhunter- und AIDE-Stand)
+ACCEPT_AREAS="users sudo authkeys ports cron units suid dateien"
+base_label() { local spec; for spec in "${BASE_SPECS[@]}"; do [ "${spec%%|*}" = "$1" ] && { echo "${spec##*|}"; return; }; done
+               [ "$1" = dateien ] && echo "Dateiänderungen (rkhunter-Dateieigenschaften, AIDE-Datenbank)"; }
+base_since() { cat "$BASE_DIR/$1.date" 2>/dev/null || cat "$BASE_DIR/.created" 2>/dev/null; }
+
+accept_status() { # zeigt je Bereich, was sich seit der Baseline geändert hat
+  local spec name n
+  echo "Offene Änderungen seit der Baseline:"
+  for spec in "${BASE_SPECS[@]}"; do
+    name=${spec%%|*}
+    n=$(comm -13 "$BASE_DIR/$name" <("snap_$name") 2>/dev/null | grep -c .)
+    printf '  %-9s %-40s %s\n' "$name" "$(base_label "$name")" "$( (( n )) && echo "$n neu" || echo "–")"
+  done
+  printf '  %-9s %s\n' dateien "$(base_label dateien) – nach Updates oder gewollten Änderungen"
+}
+
+accept_areas() { # accept_areas a,b,c – nur die genannten Bereiche übernehmen
+  local list=${1:-} a spec ok
+  if [ -z "$list" ]; then
+    accept_status
+    cat <<'EOT'
+
+Es wird nur übernommen, was du ausdrücklich nennst – z. B.:
+  sudo ubusec --accept ports          neue öffentliche Ports als gewollt bestätigen
+  sudo ubusec --accept users,authkeys mehrere Bereiche
+  sudo ubusec --accept dateien        nach Updates: rkhunter- und AIDE-Stand erneuern
+Vorher jede Änderung prüfen – was übernommen ist, meldet ubusec nicht mehr.
+EOT
+    return 1
+  fi
+  [[ $list =~ ^[a-z,]{1,80}$ ]] || die "Bereiche: ${ACCEPT_AREAS// /, }"
+  for a in ${list//,/ }; do [[ " $ACCEPT_AREAS " == *" $a "* ]] || die "Unbekannter Bereich: $a (möglich: ${ACCEPT_AREAS// /, })"; done
+  ensure_dirs
+  for a in ${list//,/ }; do
+    if [ "$a" = dateien ]; then
+      if have rkhunter; then echo "→ rkhunter: Dateieigenschaften übernehmen"; rkhunter --propupd --nocolors >/dev/null 2>&1; fi
+      if have aideinit && [ -f /var/lib/aide/aide.db ]; then
+        echo "→ AIDE-Datenbank wird im Hintergrund erneuert (Fortschritt: Weboberfläche → Werkzeuge)"; aide_init_bg
+      fi
+    else
+      "snap_$a" >"$BASE_DIR/$a"; date '+%F %T' >"$BASE_DIR/$a.date"
+      echo "✔ übernommen: $(base_label "$a")"
+    fi
+  done
 }
 
 mod_baseline() {
@@ -988,7 +1035,7 @@ mod_baseline() {
     "snap_$name" >"$RAW/base-$name.now"
     comm -13 "$BASE_DIR/$name" "$RAW/base-$name.now" >"$RAW/base-$name.new" 2>/dev/null
     if [ -s "$RAW/base-$name.new" ]; then take "$RAW/base-$name.new" 8
-      add "$sev" baseline "$label seit $(cat "$BASE_DIR/.created")" "${ITEMS[@]}" "Wenn beabsichtigt: ubusec --accept"
+      add "$sev" baseline "$label seit $(base_since "$name")" "${ITEMS[@]}" "Wenn beabsichtigt: sudo ubusec --accept $name"
     fi
   done
 }
@@ -2421,8 +2468,12 @@ do_install() {
   rkhunter --update --nocolors >/dev/null 2>&1
   # Baseline nur beim ersten Mal anlegen – ein Update darf unbemerkte Änderungen nicht „absegnen“
   if [ -f "$BASE_DIR/.created" ]; then
-    echo "→ Bestehende Baseline vom $(cat "$BASE_DIR/.created") bleibt erhalten (neu anlegen: ubusec --accept)"
-    [ "$with_aide" = 1 ] && [ ! -f /var/lib/aide/aide.db ] && do_baseline 1
+    echo "→ Bestehende Baseline vom $(cat "$BASE_DIR/.created") bleibt erhalten (einzelne Bereiche übernehmen: ubusec --accept)"
+    # nur AIDE neu einrichten – die übrige Baseline darf ein Update nicht stillschweigend „absegnen“
+    if [ "$with_aide" = 1 ] && [ ! -f /var/lib/aide/aide.db ] && have aideinit; then
+      echo "→ AIDE-Datenbank wird erstellt (kann viele Minuten dauern) …"
+      aideinit -y -f >/dev/null 2>&1 && [ -f /var/lib/aide/aide.db.new ] && cp /var/lib/aide/aide.db.new /var/lib/aide/aide.db
+    fi
   else
     do_baseline "$with_aide"
   fi
@@ -3027,12 +3078,18 @@ process_queue() { # process_queue req|ctl
     fi
     case $action in
       accept)
-        audit "BASELINE übernommen durch $user"
-        "$SELF_PATH" --accept >/dev/null 2>&1
-        # danach den Bereich „Baseline“ neu prüfen lassen, damit die Meldungen sofort verschwinden
+        # nur ausdrücklich genannte Bereiche – „alles auf einmal“ gibt es nicht mehr
+        local area=${REQ[area]:-} a bad="" only=baseline
+        [[ $area =~ ^[a-z,]{1,80}$ ]] || bad=1
+        for a in ${area//,/ }; do [[ " $ACCEPT_AREAS " == *" $a "* ]] || bad=1; done
+        if [ -n "$bad" ]; then audit "ABGELEHNT $user: Baseline-Bereich '$area'"; continue; fi
+        audit "BASELINE übernommen durch $user: $area"
+        "$SELF_PATH" --accept "$area" >/dev/null 2>&1
+        [[ ",$area," == *,dateien,* ]] && only=baseline,rootkit
+        # danach neu prüfen lassen, damit die Meldungen sofort verschwinden
         if ! grep -q '"running":true' "$STATE_DIR/status.json" 2>/dev/null; then
           local bq; bq="$QUEUE_DIR/$(date +%s)-baseline"
-          printf 'action=scan\nmode=quick\nonly=baseline\nuser=%s\n' "$user" >"$bq.tmp" && mv -f "$bq.tmp" "$bq.req"
+          printf 'action=scan\nmode=quick\nonly=%s\nuser=%s\n' "$only" "$user" >"$bq.tmp" && mv -f "$bq.tmp" "$bq.req"
         fi ;;
       unignoreall)
         # Alle Muster entfernen; Kommentarkopf bleibt. Vorher sichern, damit sich die Liste wiederherstellen lässt.
@@ -3509,8 +3566,9 @@ Scans
 
 Verwaltung
   --install [--with-aide]   Pakete installieren, Timer einrichten, Baseline anlegen
-  --init-baseline           Baseline (neu) anlegen
-  --accept                  aktuellen Zustand als neue Baseline übernehmen (nach Prüfung)
+  --init-baseline           Baseline erstmals anlegen (besteht schon eine: nur mit Bestätigung)
+  --accept BEREICH[,…]      geprüfte Änderungen eines Bereichs übernehmen (ohne Angabe: offene Änderungen zeigen)
+                            Bereiche: users sudo authkeys ports cron units suid dateien
   --last                    letzten Bericht anzeigen
   --uninstall               Timer, Weboberfläche und Programm entfernen
 
@@ -3535,7 +3593,7 @@ EOF
 #  Hauptprogramm
 # ============================================================================
 main() {
-  local assume_yes=0 only="" skip="" action=scan with_aide=0 with_web=0 web_name="" web_totp=0
+  local assume_yes=0 only="" skip="" action=scan with_aide=0 with_web=0 web_name="" web_totp=0 accept_arg=""
   while [ $# -gt 0 ]; do
     case $1 in
       --quick) MODE=quick ;; --full) MODE=full ;;
@@ -3554,7 +3612,8 @@ main() {
       --web-user) action=webuser; web_name=${2:-}; shift ;;
       --web-user-del) action=webuserdel; web_name=${2:-}; shift ;;
       --totp) web_totp=1 ;;
-      --init-baseline) action=baseline ;; --accept) action=accept ;;
+      --init-baseline) action=baseline ;;
+      --accept) action=accept; if [ -n "${2:-}" ] && [[ $2 != --* ]]; then accept_arg=$2; shift; fi ;;
       --last) action=last ;; --uninstall) action=uninstall ;;
       --version|-V) echo "ubusec $UBUSEC_VERSION"; exit 0 ;;
       --ssh-help) ssh_help; exit 0 ;;
@@ -3585,9 +3644,16 @@ main() {
     webuser) [[ $web_name =~ ^[A-Za-z0-9._-]{1,32}$ ]] || die "Benutzername: 1–32 Zeichen a-z A-Z 0-9 . _ -"
              if [ "$web_totp" = 1 ]; then web_user_cmd add "$web_name" --totp; else web_user_cmd add "$web_name"; fi; exit 0 ;;
     webuserdel) web_user_cmd del "$web_name"; exit 0 ;;
-    baseline) do_baseline "$with_aide"; exit 0 ;;
+    baseline)
+      if [ -f "$BASE_DIR/.created" ] && [ "$assume_yes" != 1 ]; then
+        accept_status
+        echo; echo "Eine Baseline besteht bereits. --init-baseline übernimmt ALLE Bereiche auf einmal."
+        if [ -t 0 ]; then read -r -p "Wirklich alles neu anlegen? Dann „ALLES“ eintippen: " ans; [ "$ans" = ALLES ] || die "Abgebrochen."
+        else die "Abgebrochen – einzelne Bereiche mit --accept BEREICH übernehmen (oder --init-baseline --yes)."; fi
+      fi
+      do_baseline "$with_aide"; exit 0 ;;
     uninstall) do_uninstall; exit 0 ;;
-    accept) do_baseline 0; exit 0 ;;
+    accept) accept_areas "$accept_arg"; exit $? ;;
   esac
 
   if [ "$COLOR" = 0 ] && [ -t 1 ]; then COLOR=1; fi

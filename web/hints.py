@@ -376,7 +376,7 @@ _H = [
         effort="prüfen")),
     (r"^integrity\|AIDE:", dict(
         why="AIDE vergleicht alle System- und Programmdateien mit dem Stand, den es beim Einrichten (oder beim letzten "
-            "„Baseline übernehmen“) gespeichert hat. Nach Updates ändern sich viele Dateien – das ist erwartet. ubusec "
+            "„Dateiänderungen übernehmen“) gespeichert hat. Nach Updates ändern sich viele Dateien – das ist erwartet. ubusec "
             "ordnet die Liste deshalb ein: Was durch Paket-Updates seit diesem Stand erklärt ist, was in Protokoll- und "
             "Cache-Ordnern liegt (normal) und was übrig bleibt – zusammengefasst je Ordner.",
         steps=["Den Rest ansehen: Neue oder geänderte Dateien in /etc/cron*, /etc/systemd, /usr/local/bin, /root/.ssh, "
@@ -384,14 +384,14 @@ _H = [
                "Zu einer Datei herausfinden, zu welchem Paket sie gehört und ob sie dem Original entspricht:",
                "$ dpkg -S /pfad/zur/datei && sudo dpkg --verify PAKET",
                "Die ganze Liste: Berichte → dieser Bericht → Rohdaten → aide.txt (mit Erklärung der Zeichen und zum Herunterladen).",
-               "Ist alles erklärbar (Updates, eigene Arbeit): „Baseline übernehmen“ – AIDE speichert dann im Hintergrund "
+               "Ist alles erklärbar (Updates, eigene Arbeit): „Dateiänderungen übernehmen“ (sudo ubusec --accept dateien) – AIDE speichert dann im Hintergrund "
                "einen neuen Stand."], effort="15 Min")),
 
     # ------------------------------------------------------------ baseline ---
     (r"^baseline\|Neue Benutzerkonten", dict(
         why="Angreifer legen gern eigene Konten an, um wiederzukommen.",
-        steps=["Hast du (oder Virtualmin beim Anlegen einer Domain) dieses Konto erstellt? Dann unten auf „Baseline übernehmen“ "
-               "klicken (oder auf dem Server: sudo ubusec --accept).",
+        steps=["Hast du (oder Virtualmin beim Anlegen einer Domain) dieses Konto erstellt? Dann unten auf „Diesen Bereich übernehmen“ "
+               "klicken (oder auf dem Server: sudo ubusec --accept users).",
                "Unbekannt: sperren mit sudo usermod -L -e 1 <name>, Anmeldungen prüfen mit last <name>"],
         effort="prüfen", alarm=True)),
     (r"^baseline\|Neue sudo-Regeln", dict(

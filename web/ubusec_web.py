@@ -742,6 +742,27 @@ def sec_links(esc, plain):
     return Markup(s)
 
 
+# Baseline-Bereiche, die sich einzeln übernehmen lassen (wie ACCEPT_AREAS in ubusec)
+BASE_AREAS = {"Neue Benutzerkonten": "users", "Neue sudo-Regeln": "sudo", "Neue SSH-Schlüssel (authorized_keys)": "authkeys",
+              "Neue öffentlich lauschende Ports": "ports", "Neue Cronjobs": "cron",
+              "Neu aktivierte systemd-Dienste/Timer": "units", "Neue SUID/SGID-Dateien": "suid"}
+ACCEPT_AREAS = set(BASE_AREAS.values()) | {"dateien"}
+
+
+def accept_area(f):
+    """Welcher Bereich lässt sich für diesen Befund übernehmen? → (bereich, beschriftung) oder None"""
+    msg = f.get("message", "")
+    if f.get("module") == "baseline":
+        for label, area in BASE_AREAS.items():
+            if msg.startswith(label + " seit"):
+                return area, label.replace("Neue ", "neue ").replace("Neu aktivierte", "neu aktivierte")
+    if f.get("module") == "integrity" and msg.startswith("AIDE:") and "Dateiänderungen" in msg:
+        return "dateien", "Dateiänderungen (AIDE und rkhunter)"
+    if f.get("module") == "rootkit" and msg.startswith("rkhunter:") and "properties have changed" in msg:
+        return "dateien", "Dateiänderungen (rkhunter und AIDE)"
+    return None
+
+
 def report_paths():
     return sorted(glob.glob(os.path.join(LOG_DIR, "report-*.json")), reverse=True)
 
@@ -1653,6 +1674,7 @@ def create_app():
     @app.context_processor
     def ctx():
         return dict(NEW_VERSION=update_info() if session.get("user") else None, MODULES=MODULES, MOD_TITLE=MOD_TITLE, SEVERITIES=SEVERITIES, SEV_NAME=SEV_NAME,
+                    accept_area=accept_area,
                     QUICK=QUICK, csrf=session.get("csrf", ""), user=session.get("user"),
                     host=os.uname().nodename, INCIDENT=INCIDENT, VERSION=VERSION)
 
@@ -2065,18 +2087,21 @@ def create_app():
 
     @app.route("/baseline", methods=["POST"])
     def accept_baseline():
+        area = request.form.get("area", "")
+        if area not in ACCEPT_AREAS:          # „alles auf einmal“ gibt es nicht mehr – immer nur ein Bereich
+            abort(400)
         if request.form.get("confirm") != "ja":
             flash("Bitte bestätige, dass du die Änderungen geprüft hast.", "error")
             return redirect(request.referrer or url_for("recommendations"))
-        enqueue_ctl({"action": "accept", "user": session["user"]})
+        enqueue_ctl({"action": "accept", "area": area, "user": session["user"]})
         # gleich danach den Bereich „Baseline“ neu prüfen, damit die Meldungen sofort verschwinden
         st = read_status()
+        what = "Die Dateiänderungen werden übernommen (rkhunter sofort, AIDE im Hintergrund)" if area == "dateien" else \
+            "Nur dieser Bereich (%s) wird als neue Baseline übernommen – die anderen Baseline-Meldungen bleiben stehen" % area
         if not st.get("running") and not st.get("queued"):
-            flash("Der aktuelle Zustand wird als neue Baseline übernommen; der Bereich „Baseline“ wird gleich neu geprüft – "
-                  "danach verschwinden die Meldungen.", "ok")
+            flash(what + "; gleich danach wird neu geprüft.", "ok")
         else:
-            flash("Der aktuelle Zustand wird als neue Baseline übernommen. Beim nächsten Scan entfallen die "
-                  "Baseline-Meldungen.", "ok")
+            flash(what + "; der nächste Scan bestätigt es.", "ok")
         return redirect(request.referrer or url_for("recommendations"))
 
     @app.route("/ignorieren", methods=["POST"])

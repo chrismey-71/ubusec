@@ -49,17 +49,23 @@
     </div>
     {% endif %}
     {% if h.link %}<p class="hint-link"><a class="btn" href="{{ h.link }}">{{ h.link_label or 'Anleitung öffnen' }}</a></p>{% endif %}
-    {% if f.module == 'baseline' and actions and f.severity != 'INFO' %}
+    {% set acc = accept_area(f) if actions and f.severity != 'INFO' else none %}
+    {% if acc %}
     <div class="fixbox">
       <h4>Änderung war beabsichtigt?</h4>
-      <p class="small">Dann übernimm den aktuellen Zustand als neue Baseline. Das gilt für <b>alle</b> Baseline-Meldungen
-        (Benutzer, sudo-Regeln, SSH-Schlüssel, Ports, Cronjobs, Dienste, SUID-Dateien) – prüfe also vorher alle.
-        Danach meldet ubusec nur noch Änderungen ab jetzt.</p>
+      {% if acc[0] == 'dateien' %}
+      <p class="small">Dann übernimm die Dateiänderungen als neuen Stand: rkhunter merkt sich die aktuellen Dateieigenschaften,
+        AIDE legt im Hintergrund eine neue Datenbank an. Sinnvoll nach Updates – vorher die Liste oben prüfen.</p>
+      {% else %}
+      <p class="small">Dann übernimm <b>nur diesen Bereich</b> ({{ acc[1] }}) als neuen Stand. Die übrigen Baseline-Meldungen
+        bleiben stehen, bis du sie einzeln geprüft hast. Spätere Änderungen in diesem Bereich meldet ubusec wieder.</p>
+      {% endif %}
       <form method="post" action="{{ url_for('accept_baseline') }}" class="inline">
-        <input type="hidden" name="csrf" value="{{ csrf }}">
-        <label class="check"><input type="checkbox" name="confirm" value="ja" required> <span>Ich habe alle Baseline-Meldungen geprüft, sie sind beabsichtigt.</span></label>
-        <button class="btn">Baseline übernehmen</button>
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="area" value="{{ acc[0] }}">
+        <label class="check"><input type="checkbox" name="confirm" value="ja" required> <span>Ich habe jeden Eintrag oben geprüft, er ist beabsichtigt.</span></label>
+        <button class="btn">{{ 'Dateiänderungen übernehmen' if acc[0] == 'dateien' else 'Diesen Bereich übernehmen' }}</button>
       </form>
+      <p class="small muted">Auf dem Server: <code>sudo ubusec --accept {{ acc[0] }}</code></p>
     </div>
     {% endif %}
     {% if f.verify and actions %}
@@ -81,7 +87,7 @@
           <b>Was jetzt?</b>
           {% if res.verdict == 'ok' %}
             Die Meldung ist ein <b>Fehlalarm</b> – es gibt nichts zu beheben.
-            {% if f.module == 'baseline' %}Übernimm den neuen Stand mit „Baseline übernehmen“ (oben), dann verschwindet sie.
+            {% if f.module == 'baseline' %}Übernimm den neuen Stand mit „Diesen Bereich übernehmen“ (oben), dann verschwindet sie.
             {% else %}Klick unten auf <b>„Als Fehlalarm ausblenden“</b>, dann erscheint sie in künftigen Berichten nicht mehr.{% endif %}
           {% elif res.verdict == 'warn' %}
             Sieh dir die gelb markierten Zeilen an. Kennst du jede davon und ist sie gewollt, kannst du die Meldung ausblenden.

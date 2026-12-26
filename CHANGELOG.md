@@ -4,6 +4,18 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 
 ## 1.6.10 – unveröffentlicht
 
+- **Baseline nur noch je Bereich übernehmen – „alles auf einmal“ gibt es nicht mehr.** Bisher bestätigte
+  „Baseline übernehmen“ bzw. `ubusec --accept` alle sieben Bereiche gleichzeitig (Benutzer, sudo, SSH-Schlüssel, Ports,
+  Cronjobs, Dienste, SUID) und dazu rkhunter und AIDE – wer nur einen neuen Port bestätigen wollte, segnete ein
+  übersehenes fremdes Konto mit ab.
+  - Weboberfläche: jeder Baseline-Befund hat seinen eigenen Knopf „Diesen Bereich übernehmen“; AIDE- und
+    rkhunter-Dateiänderungen „Dateiänderungen übernehmen“. Der Sammelknopf in den Empfehlungen entfällt.
+  - Kommandozeile: `ubusec --accept` **ohne Angabe übernimmt nichts** mehr, sondern zeigt die offenen Änderungen je
+    Bereich. Übernehmen: `ubusec --accept ports` bzw. `--accept users,authkeys`; `--accept dateien` für rkhunter/AIDE.
+  - Jeder Bereich merkt sich sein eigenes Datum („Neue Ports seit …“).
+  - `--init-baseline` verlangt bei bestehender Baseline eine Bestätigung (Eingabe „ALLES“ bzw. `--yes`).
+  - Behoben: `--install --with-aide` legte bei fehlender AIDE-Datenbank stillschweigend die ganze Baseline neu an –
+    jetzt nur noch AIDE.
 - **„Alle wieder anzeigen“** bei den ausgeblendeten Fehlalarmen (Einstellungen): blendet alle Meldungen auf einmal
   wieder ein. Die bisherige Liste wird vorher im Sicherungsordner unter `fehlalarme/` gesichert.
 - Behoben: Nach „Wieder anzeigen“ bei einem ausgeblendeten Fehlalarm meldete die Einstellungsseite manchmal „Die Liste ist
