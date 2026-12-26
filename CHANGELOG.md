@@ -2,7 +2,7 @@
 
 Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINOR.PATCH.
 
-## 1.6.10 – unveröffentlicht
+## 1.6.10 – 2026-12-26
 
 - **Baseline ansehen und Übernahmen zurücknehmen.**
   - Neue Seite Einstellungen → Baseline: zeigt je Bereich, was als „bekannt und gewollt“ gespeichert ist (Benutzer,
