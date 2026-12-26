@@ -71,6 +71,16 @@ _H = [
                "Einzelne Meldung gezielt beheben: sudo pro fix USN-xxxx-x",
                "Bleibt die Meldung nach dem Upgrade bestehen, liegt der Fix in ESM: sudo pro attach <token>"],
         effort="15 Min")),
+    (r"^cve\|\d+ Sicherheitsmeldungen \(USN\) der Stufe", dict(
+        why="Eine USN (Ubuntu Security Notice) ist eine Sicherheitsmeldung von Ubuntu: Für ein installiertes Paket ist eine "
+            "Lücke bekannt und ein Update verfügbar. Der Titel nennt das Paket („GCC vulnerability“ = Lücke im Compiler GCC); "
+            "dahinter steht kurz, wofür das Paket da ist. Ein Klick auf die USN-Nummer öffnet die Beschreibung bei Ubuntu. "
+            "Stufe Medium/Low heißt: schwer auszunutzen oder für Server wenig relevant – trotzdem einspielen.",
+        steps=["$ sudo apt update && sudo apt upgrade",
+               "Was eine Meldung betrifft und ob sie behoben ist: sudo pro fix USN-xxxx-x (Nummer aus der Liste)",
+               "Bleibt die Meldung nach dem Upgrade bestehen, liegt der Fix in ESM (Ubuntu Pro) – siehe die Meldung dazu.",
+               "Kernel- und glibc-Updates wirken erst nach einem Neustart bzw. Neustart der Dienste."],
+        effort="5 Min")),
     (r"^cve\|\d+ Pakete erhalten Sicherheitskorrekturen nur mit Ubuntu Pro", dict(
         why="Diese Pakete stammen meist aus „universe“ (z. B. FFmpeg, ImageMagick, 7-Zip). Ubuntu selbst liefert dafür keine "
             "Korrekturen; Canonical stellt sie nur über Ubuntu Pro (ESM) bereit. Ohne Pro bleiben die Lücken offen.",

@@ -675,6 +675,73 @@ def fix_result(fid):
     return res, bool(pending)
 
 
+# Ubuntu-Sicherheitsmeldungen (USN) und CVEs: Link zur Ubuntu-Seite und kurze Einordnung des betroffenen Pakets
+USN_RX = re.compile(r"\b(USN-\d{3,5}-\d{1,2})\b")
+CVE_RX = re.compile(r"\b(CVE-\d{4}-\d{4,7})\b")
+USN_TITLE_RX = re.compile(r"USN-\d+-\d+ -- (.+?) (?:vulnerabilit(?:y|ies)|regression|update)\b", re.I)
+PKG_INFO = [   # (Muster im Titel, Einordnung) – erster Treffer zählt
+    (r"linux kernel|^linux\b", "Linux-Kernel, der Kern des Betriebssystems – wirksam erst nach einem Neustart"),
+    (r"\bgcc\b", "GCC, der C-/C++-Compiler – auf Servern nur zum Übersetzen von Programmen nötig, selten direkt angreifbar"),
+    (r"\bbinutils\b", "Binutils, Werkzeuge zum Übersetzen von Programmen – auf Webservern kaum angreifbar"),
+    (r"\bglibc\b|gnu c library", "glibc, die Grundbibliothek fast aller Programme – nach dem Update Dienste neu starten"),
+    (r"\bopenssl\b", "OpenSSL, die Verschlüsselung für HTTPS, Mail und mehr – wichtig"),
+    (r"\bgnutls\b", "GnuTLS, eine Verschlüsselungsbibliothek"),
+    (r"\bopenssh\b", "OpenSSH, der Fernzugang zum Server – wichtig"),
+    (r"\bsudo\b", "sudo, die Rechteausweitung für Administratoren – wichtig"),
+    (r"\bsystemd\b", "systemd, die Dienstverwaltung des Systems"),
+    (r"\bapache\b", "Apache, der Webserver – wichtig"),
+    (r"\bnginx\b", "nginx, ein Webserver"),
+    (r"\bphp\b", "PHP, die Sprache von WordPress, Nextcloud & Co. – wichtig"),
+    (r"\bmysql\b|\bmariadb\b", "die Datenbank (MySQL/MariaDB)"),
+    (r"\bpostgresql\b", "die Datenbank PostgreSQL"),
+    (r"\bpostfix\b", "Postfix, der Mailserver – wichtig"),
+    (r"\bdovecot\b", "Dovecot, der Postfach-Server (IMAP/POP3) – wichtig"),
+    (r"\bbind\b", "BIND, der DNS-Server"),
+    (r"\bcurl\b", "curl, Bibliothek für Web-Abrufe (auch von PHP genutzt)"),
+    (r"\bpython\b", "Python, Programmiersprache (auch für Systemwerkzeuge)"),
+    (r"\bperl\b", "Perl, Programmiersprache (u. a. Webmin/Virtualmin)"),
+    (r"\b(libxml2|libxslt|expat)\b", "eine Bibliothek zum Lesen von XML-Dateien"),
+    (r"\b(imagemagick|libtiff|libpng|libjpeg|libwebp|ghostscript|poppler|libheif)\b",
+     "eine Bibliothek zur Bild- oder PDF-Verarbeitung (Vorschaubilder in WordPress/Nextcloud)"),
+    (r"\bffmpeg\b", "FFmpeg, Video-Verarbeitung (Vorschauen in Nextcloud)"),
+    (r"\b(zlib|xz|bzip2|tar|unzip|7-?zip|libarchive)\b", "ein Packprogramm bzw. eine Bibliothek zum Entpacken"),
+    (r"\b(git)\b", "Git, Versionsverwaltung"),
+    (r"\bvim\b|\bnano\b|\bemacs\b", "ein Texteditor – auf Servern kaum angreifbar"),
+    (r"\bclamav\b", "ClamAV, der Virenscanner"),
+    (r"\b(dbus|polkit|policykit)\b", "ein Systemdienst für Rechte und Nachrichten zwischen Programmen"),
+    (r"\b(intel|amd) microcode\b", "Prozessor-Mikrocode – wirksam erst nach einem Neustart"),
+    (r"\b(nodejs|node\.js)\b", "Node.js, JavaScript auf dem Server"),
+    (r"\bredis\b", "Redis, Zwischenspeicher für Nextcloud/WordPress"),
+]
+
+
+def usn_gloss(text):
+    m = USN_TITLE_RX.search(text)
+    if not m:
+        return ""
+    name = m.group(1).strip()
+    for rx, info in PKG_INFO:
+        if re.search(rx, name, re.I):
+            return "Sicherheitslücke in " + info
+    return "Sicherheitslücke im Paket „%s“" % name
+
+
+def sec_links(esc, plain):
+    """USN- und CVE-Nummern als Links zur Ubuntu-Seite; bei USN-Zeilen eine kurze Einordnung dahinter."""
+    from markupsafe import Markup
+    s = str(esc)
+    if "USN-" not in s and "CVE-" not in s:
+        return esc
+    s = USN_RX.sub(lambda m: '<a href="https://ubuntu.com/security/notices/%s" target="_blank" rel="noopener">%s</a>'
+                   % (m.group(1), m.group(1)), s)
+    s = CVE_RX.sub(lambda m: '<a href="https://www.cve.org/CVERecord?id=%s" target="_blank" rel="noopener">%s</a>'
+                   % (m.group(1), m.group(1)), s)
+    g = usn_gloss(plain)
+    if g:
+        s += ' <span class="muted small">· %s</span>' % str(Markup.escape(g))
+    return Markup(s)
+
+
 def report_paths():
     return sorted(glob.glob(os.path.join(LOG_DIR, "report-*.json")), reverse=True)
 
@@ -1563,7 +1630,7 @@ def create_app():
             c = d[8:]
             return Markup('<span class="cmdline"><code>%s</code><button type="button" class="copy" data-copy="%s">Kopieren</button></span>') % (c, c)
         if not raw or raw not in d:
-            return escape(d)
+            return sec_links(escape(d), d)
         parts = re.split(re.escape(raw) + r"/([A-Za-z0-9._-]+)", d)
         out = Markup("")
         for i, part in enumerate(parts):

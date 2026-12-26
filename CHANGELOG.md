@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 
 ## 1.6.10 – unveröffentlicht
 
+- **Ubuntu-Sicherheitsmeldungen verständlich:** Jede USN-Nummer ist ein Link zur Beschreibung bei Ubuntu, jede
+  CVE-Nummer ein Link zu cve.org. Hinter jeder USN steht kurz auf Deutsch, was das betroffene Paket ist und wie wichtig
+  es auf einem Server ist (z. B. „GCC, der C-/C++-Compiler – auf Servern nur zum Übersetzen von Programmen nötig“).
+  Neuer Hinweis für USN-Meldungen der Stufen Medium und Low (was eine USN ist, wie man sie behebt).
 - Weboberfläche: 8 statt 4 Bearbeitungs-Threads; die harmlose Warnung „waitress.queue: Task queue depth is 1“ erscheint
   nicht mehr im Journal.
 - Kernel-Parameter: Steht `fs.suid_dumpable` auf 2, weil apport es bei jedem Dienststart zurücksetzt, sagt die Meldung
