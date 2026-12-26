@@ -1000,6 +1000,7 @@ write_baseline() {
   local spec name
   for spec in "${BASE_SPECS[@]}"; do name=${spec%%|*}; "snap_$name" >"$BASE_DIR/$name"; date '+%F %T' >"$BASE_DIR/$name.date"; done
   date '+%F %T' >"$BASE_DIR/.created"
+  baseline_export
 }
 
 # Bereiche, die sich einzeln übernehmen lassen: die Baseline-Bereiche und „dateien“ (rkhunter- und AIDE-Stand)
@@ -1019,6 +1020,84 @@ accept_status() { # zeigt je Bereich, was sich seit der Baseline geändert hat
   printf '  %-9s %s\n' dateien "$(base_label dateien) – nach Updates oder gewollten Änderungen"
 }
 
+# Vor jeder Übernahme den bisherigen Stand sichern – „ubusec --accept-undo BEREICH“ holt ihn zurück (letzte 10 bleiben)
+accept_backup() { # accept_backup "a b c" → legt $BACKUP_DIR/baseline/<zeit>/ an
+  local d="$BACKUP_DIR/baseline/$(date +%Y%m%d-%H%M%S)" a
+  install -d -m 0700 "$d"
+  for a in $1; do
+    if [ "$a" = dateien ]; then
+      [ -f /var/lib/rkhunter/db/rkhunter.dat ] && cp -p /var/lib/rkhunter/db/rkhunter.dat "$d/rkhunter.dat"
+      [ -f /var/lib/aide/aide.db ] && cp -p /var/lib/aide/aide.db "$d/aide.db"
+      : >"$d/dateien"
+    else
+      [ -f "$BASE_DIR/$a" ] && cp -p "$BASE_DIR/$a" "$d/$a"
+      [ -f "$BASE_DIR/$a.date" ] && cp -p "$BASE_DIR/$a.date" "$d/$a.date"
+    fi
+  done
+  printf 'areas=%s\nuser=%s\ntime=%s\n' "$1" "${UBUSEC_ACCEPT_USER:-${SUDO_USER:-root}}" "$(date '+%F %T')" >"$d/.meta"
+  ls -1d "$BACKUP_DIR"/baseline/2* 2>/dev/null | sort -r | tail -n +11 | xargs -r rm -rf
+}
+
+accept_undo() { # accept_undo [bereich] – ohne Angabe: letzte Übernahmen anzeigen
+  local a=${1:-} d meta
+  if [ -z "$a" ]; then
+    echo "Letzte Übernahmen (neueste zuerst) – zurücknehmen mit: sudo ubusec --accept-undo BEREICH"
+    for d in $(ls -1d "$BACKUP_DIR"/baseline/2* 2>/dev/null | sort -r); do
+      meta=$(cat "$d/.meta" 2>/dev/null)
+      printf '  %s  %-28s von %s%s\n' "$(sed -n 's/^time=//p' <<<"$meta")" "$(sed -n 's/^areas=//p' <<<"$meta")" \
+        "$(sed -n 's/^user=//p' <<<"$meta")" "$( [ -f "$d/.undone" ] && echo "  (zurückgenommen)")"
+    done
+    return 1
+  fi
+  [[ " $ACCEPT_AREAS " == *" $a "* ]] || die "Unbekannter Bereich: $a (möglich: ${ACCEPT_AREAS// /, })"
+  d=$(for x in $(ls -1d "$BACKUP_DIR"/baseline/2* 2>/dev/null | sort -r); do
+        [ -e "$x/$a" ] && ! grep -qx "$a" "$x/.undone" 2>/dev/null && { echo "$x"; break; }; done)
+  [ -n "$d" ] || die "Keine Übernahme von „$a“ zum Zurücknehmen gefunden."
+  if [ "$a" = dateien ]; then
+    aide_aktiv 2>/dev/null && die "AIDE legt gerade eine Datenbank an – bitte warten, bis das fertig ist."
+    [ -f "$d/rkhunter.dat" ] && cp -p "$d/rkhunter.dat" /var/lib/rkhunter/db/rkhunter.dat && echo "↺ rkhunter-Dateieigenschaften zurückgeholt"
+    [ -f "$d/aide.db" ] && cp -p "$d/aide.db" /var/lib/aide/aide.db && echo "↺ AIDE-Datenbank zurückgeholt"
+  else
+    if [ -s "$d/$a" ] || [ -f "$d/$a" ]; then cp -p "$d/$a" "$BASE_DIR/$a"; fi
+    [ -f "$d/$a.date" ] && cp -p "$d/$a.date" "$BASE_DIR/$a.date"
+    echo "↺ $(base_label "$a"): Stand vom $(cat "$BASE_DIR/$a.date" 2>/dev/null || echo ?) wiederhergestellt"
+  fi
+  echo "$a" >>"$d/.undone"
+  baseline_export
+  echo "Der nächste Scan meldet die damals übernommenen Änderungen wieder."
+}
+
+# Lesbare Kopie der Baseline für die Weboberfläche (der Baseline-Ordner selbst ist nur für root lesbar).
+# Cronjob-Zeilen werden von Passwörtern bereinigt.
+baseline_export() {
+  local out=$STATE_DIR/baseline.json
+  [ -f "$BASE_DIR/.created" ] || return 0
+  BASE_DIR="$BASE_DIR" BKP="$BACKUP_DIR/baseline" SPECS="$(printf '%s\n' "${BASE_SPECS[@]}")" python3 -I - >"$out.tmp" 2>/dev/null <<'PY' || { rm -f "$out.tmp"; return 0; }
+import json, os, re, glob
+b, bk = os.environ["BASE_DIR"], os.environ["BKP"]
+def rd(p):
+    try:
+        return open(p, encoding="utf-8", errors="replace").read()
+    except OSError:
+        return ""
+areas = []
+for spec in os.environ["SPECS"].splitlines():
+    name, sev, label = spec.split("|", 2)
+    lines = [l for l in rd(os.path.join(b, name)).splitlines() if l.strip()]
+    if name == "cron":
+        lines = [re.sub(r"(?i)(-p|--password=|password=|pass=|pwd=|token=)\S+", r"\1•••", l) for l in lines]
+    areas.append({"name": name, "label": label, "sev": sev, "date": (rd(os.path.join(b, name + ".date")) or rd(os.path.join(b, ".created"))).strip(),
+                  "count": len(lines), "lines": lines[:2000]})
+hist = []
+for d in sorted(glob.glob(os.path.join(bk, "2*")), reverse=True):
+    m = dict(l.split("=", 1) for l in rd(os.path.join(d, ".meta")).splitlines() if "=" in l)
+    undone = set(rd(os.path.join(d, ".undone")).split())
+    hist.append({"time": m.get("time", ""), "user": m.get("user", ""), "areas": m.get("areas", "").split(), "undone": sorted(undone)})
+print(json.dumps({"created": rd(os.path.join(b, ".created")).strip(), "areas": areas, "history": hist}, ensure_ascii=False))
+PY
+  chgrp "$(grp)" "$out.tmp" 2>/dev/null; chmod 640 "$out.tmp"; mv -f "$out.tmp" "$out"
+}
+
 accept_areas() { # accept_areas a,b,c – nur die genannten Bereiche übernehmen
   local list=${1:-} a spec ok
   if [ -z "$list" ]; then
@@ -1036,6 +1115,7 @@ EOT
   [[ $list =~ ^[a-z,]{1,80}$ ]] || die "Bereiche: ${ACCEPT_AREAS// /, }"
   for a in ${list//,/ }; do [[ " $ACCEPT_AREAS " == *" $a "* ]] || die "Unbekannter Bereich: $a (möglich: ${ACCEPT_AREAS// /, })"; done
   ensure_dirs
+  accept_backup "${list//,/ }"
   for a in ${list//,/ }; do
     if [ "$a" = dateien ]; then
       if have rkhunter; then echo "→ rkhunter: Dateieigenschaften übernehmen"; rkhunter --propupd --nocolors >/dev/null 2>&1; fi
@@ -1047,6 +1127,8 @@ EOT
       echo "✔ übernommen: $(base_label "$a")"
     fi
   done
+  baseline_export
+  echo "Zurücknehmen: sudo ubusec --accept-undo ${list%%,*}"
 }
 
 mod_baseline() {
@@ -1056,6 +1138,7 @@ mod_baseline() {
     return 0
   fi
   local spec name sev label
+  [ -f "$STATE_DIR/baseline.json" ] || baseline_export
   for spec in "${BASE_SPECS[@]}"; do
     IFS='|' read -r name sev label <<<"$spec"
     "snap_$name" >"$RAW/base-$name.now"
@@ -3110,7 +3193,7 @@ process_queue() { # process_queue req|ctl
         for a in ${area//,/ }; do [[ " $ACCEPT_AREAS " == *" $a "* ]] || bad=1; done
         if [ -n "$bad" ]; then audit "ABGELEHNT $user: Baseline-Bereich '$area'"; continue; fi
         audit "BASELINE übernommen durch $user: $area"
-        "$SELF_PATH" --accept "$area" >/dev/null 2>&1
+        UBUSEC_ACCEPT_USER=$user "$SELF_PATH" --accept "$area" >/dev/null 2>&1
         [[ ",$area," == *,dateien,* ]] && only=baseline,rootkit
         # danach neu prüfen lassen, damit die Meldungen sofort verschwinden
         if ! grep -q '"running":true' "$STATE_DIR/status.json" 2>/dev/null; then
@@ -3127,6 +3210,15 @@ process_queue() { # process_queue req|ctl
           audit "IGNORE ALLE ENTFERNT $user (Sicherung: $ib)"
         fi
         ensure_dirs ;;
+      acceptundo)
+        local ua=${REQ[area]:-}
+        [[ " $ACCEPT_AREAS " == *" $ua "* ]] || { audit "ABGELEHNT $user: Baseline-Bereich '$ua'"; continue; }
+        audit "BASELINE-ÜBERNAHME ZURÜCKGENOMMEN durch $user: $ua"
+        "$SELF_PATH" --accept-undo "$ua" >/dev/null 2>&1 || audit "BASELINE-RÜCKNAHME fehlgeschlagen: $ua"
+        if ! grep -q '"running":true' "$STATE_DIR/status.json" 2>/dev/null; then
+          local uq; uq="$QUEUE_DIR/$(date +%s)-baseline"
+          printf 'action=scan\nmode=quick\nonly=%s\nuser=%s\n' "$( [ "$ua" = dateien ] && echo baseline,rootkit || echo baseline)" "$user" >"$uq.tmp" && mv -f "$uq.tmp" "$uq.req"
+        fi ;;
       ignore|unignore)
         local pattern=${REQ[pattern]:-}
         if [ ${#pattern} -lt 3 ] || [ ${#pattern} -gt 300 ] || [[ $pattern =~ [[:cntrl:]] ]]; then
@@ -3597,6 +3689,8 @@ Verwaltung
   --init-baseline           Baseline erstmals anlegen (besteht schon eine: nur mit Bestätigung)
   --accept BEREICH[,…]      geprüfte Änderungen eines Bereichs übernehmen (ohne Angabe: offene Änderungen zeigen)
                             Bereiche: users sudo authkeys ports cron units suid dateien
+  --accept-undo [BEREICH]   letzte Übernahme eines Bereichs zurücknehmen (ohne Angabe: Übersicht)
+  --baseline-show [BEREICH] anzeigen, was in der Baseline gespeichert ist
   --last                    letzten Bericht anzeigen
   --uninstall               Timer, Weboberfläche und Programm entfernen
 
@@ -3642,6 +3736,8 @@ main() {
       --totp) web_totp=1 ;;
       --init-baseline) action=baseline ;;
       --accept) action=accept; if [ -n "${2:-}" ] && [[ $2 != --* ]]; then accept_arg=$2; shift; fi ;;
+      --accept-undo) action=acceptundo; if [ -n "${2:-}" ] && [[ $2 != --* ]]; then accept_arg=$2; shift; fi ;;
+      --baseline-show) action=baselineshow; if [ -n "${2:-}" ] && [[ $2 != --* ]]; then accept_arg=$2; shift; fi ;;
       --last) action=last ;; --uninstall) action=uninstall ;;
       --version|-V) echo "ubusec $UBUSEC_VERSION"; exit 0 ;;
       --ssh-help) ssh_help; exit 0 ;;
@@ -3682,6 +3778,14 @@ main() {
       do_baseline "$with_aide"; exit 0 ;;
     uninstall) do_uninstall; exit 0 ;;
     accept) accept_areas "$accept_arg"; exit $? ;;
+    acceptundo) accept_undo "$accept_arg"; exit $? ;;
+    baselineshow)
+      [ -f "$BASE_DIR/.created" ] || die "Noch keine Baseline angelegt."
+      for spec in "${BASE_SPECS[@]}"; do
+        n=${spec%%|*}; [ -z "$accept_arg" ] || [ "$accept_arg" = "$n" ] || continue
+        echo "=== $(base_label "$n") [$n] – Stand vom $(base_since "$n"), $(grep -c . "$BASE_DIR/$n" 2>/dev/null || echo 0) Einträge"
+        sed 's/^/  /' "$BASE_DIR/$n" 2>/dev/null
+      done; exit 0 ;;
   esac
 
   if [ "$COLOR" = 0 ] && [ -t 1 ]; then COLOR=1; fi

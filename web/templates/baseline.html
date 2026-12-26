@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Baseline{% endblock %}
+{% block content %}
+<p class="crumb"><a href="{{ url_for('settings') }}">Einstellungen</a></p>
+<h1>Baseline – der bekannte gute Zustand</h1>
+<p class="lede">Bei jedem Scan vergleicht ubusec den Server mit diesem Stand und meldet nur, was <b>seitdem neu</b> ist.
+  Was hier steht, gilt als geprüft und gewollt. Findest du einen Eintrag, den du nicht kennst, ist er der Ausgangspunkt
+  für eine genauere Prüfung – nicht nur, was ubusec gerade meldet.</p>
+
+{% if not data %}
+  <p class="muted">Noch keine Übersicht vorhanden – sie entsteht beim nächsten Scan des Bereichs „Baseline“.</p>
+{% else %}
+<p class="muted small">Ersteinrichtung: {{ data.created }}. Auf dem Server: <code>sudo ubusec --baseline-show</code></p>
+
+{% for a in data.areas %}
+<details class="finding" {% if loop.first %}open{% endif %}>
+  <summary><span class="msg">{{ a.label | replace('Neue ', '') | replace('Neu aktivierte ', 'Aktivierte ') }}</span>
+    <span class="eff-tag">{{ a.count }} Einträge · Stand {{ a.date }}</span></summary>
+  <div class="body">
+    {% if a.lines %}<pre class="fix-lines">{{ a.lines | join('\n') }}</pre>{% else %}<p class="muted">Keine Einträge.</p>{% endif %}
+    <p class="small muted">Bereich <code>{{ a.name }}</code>{% if a.name == 'cron' %} · Passwörter in Befehlszeilen sind unkenntlich gemacht{% endif %}</p>
+  </div>
+</details>
+{% endfor %}
+
+<section class="setting">
+  <h2>Letzte Übernahmen</h2>
+  {% if not data.history %}
+    <p class="muted">Noch keine Übernahme seit Version 1.6.10. Frühere Übernahmen wurden nicht gesichert.</p>
+  {% else %}
+  <p class="small">Vor jeder Übernahme sichert ubusec den bisherigen Stand (die letzten 10). „Zurücknehmen“ stellt ihn wieder
+    her – der nächste Scan meldet die damals übernommenen Änderungen dann erneut.</p>
+  <ul class="ignorelist">
+    {% for h in data.history %}
+    <li>
+      <div>{{ h.time }} · von {{ h.user }} · Bereich{{ 'e' if h.areas|length > 1 }}: <b>{{ h.areas | join(', ') }}</b>
+        {% if h.undone %}<br><span class="muted small">zurückgenommen: {{ h.undone | join(', ') }}</span>{% endif %}</div>
+      <div>
+      {% for a in h.can %}
+        <form method="post" action="{{ url_for('accept_undo') }}" class="inline">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="area" value="{{ a }}">
+          <button class="btn btn-quiet" data-confirm="Die letzte Übernahme von „{{ a }}“ zurücknehmen? Der Stand davor wird wiederhergestellt.">„{{ a }}“ zurücknehmen</button>
+        </form>
+      {% endfor %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="small muted">Zurücknehmen geht der Reihe nach: erst die jüngste Übernahme eines Bereichs, danach die davor.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

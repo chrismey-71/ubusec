@@ -2129,10 +2129,31 @@ def create_app():
         what = "Die Dateiänderungen werden übernommen (rkhunter sofort, AIDE im Hintergrund)" if area == "dateien" else \
             "Nur dieser Bereich (%s) wird als neue Baseline übernommen – die anderen Baseline-Meldungen bleiben stehen" % area
         if not st.get("running") and not st.get("queued"):
-            flash(what + "; gleich danach wird neu geprüft.", "ok")
+            flash(what + "; gleich danach wird neu geprüft. Versehentlich? Unter Einstellungen → Baseline lässt es sich "
+                  "zurücknehmen.", "ok")
         else:
-            flash(what + "; der nächste Scan bestätigt es.", "ok")
+            flash(what + "; der nächste Scan bestätigt es. Versehentlich? Unter Einstellungen → Baseline zurücknehmen.", "ok")
         return redirect(request.referrer or url_for("recommendations"))
+
+    @app.route("/baseline/ansehen")
+    def baseline_view():
+        data = read_json(os.path.join(STATE_DIR, "baseline.json"), None)
+        # „Zurücknehmen“ nimmt immer die jüngste noch gültige Übernahme eines Bereichs zurück – den Knopf nur dort zeigen
+        seen = set()
+        for h in (data or {}).get("history", []):
+            h["can"] = [a for a in h.get("areas", []) if a not in h.get("undone", []) and a not in seen]
+            seen.update(a for a in h.get("areas", []) if a not in h.get("undone", []))
+        return render_template("baseline.html", data=data)
+
+    @app.route("/baseline/zuruecknehmen", methods=["POST"])
+    def accept_undo():
+        area = request.form.get("area", "")
+        if area not in ACCEPT_AREAS:
+            abort(400)
+        enqueue_ctl({"action": "acceptundo", "area": area, "user": session["user"]})
+        flash("Die letzte Übernahme von „%s“ wird zurückgenommen; der Bereich wird gleich neu geprüft und meldet die damals "
+              "übernommenen Änderungen wieder." % area, "ok")
+        return redirect(url_for("baseline_view"))
 
     @app.route("/ignorieren", methods=["POST"])
     def ignore():

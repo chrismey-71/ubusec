@@ -155,6 +155,8 @@ sudo ubusec --only cve,rootkit  # gezielt
 sudo ubusec --last              # letzten Bericht anzeigen
 sudo ubusec --accept            # zeigt offene Änderungen je Bereich (übernimmt nichts)
 sudo ubusec --accept ports      # nach Prüfung: nur diesen Bereich übernehmen (users sudo authkeys ports cron units suid dateien)
+sudo ubusec --accept-undo       # letzte Übernahmen anzeigen; mit Bereich: zurücknehmen (z. B. --accept-undo users)
+sudo ubusec --baseline-show     # anzeigen, was in der Baseline steht (Weboberfläche: Einstellungen → Baseline)
 sudo ubusec --help
 ```
 

@@ -65,7 +65,7 @@
         <label class="check"><input type="checkbox" name="confirm" value="ja" required> <span>Ich habe jeden Eintrag oben geprüft, er ist beabsichtigt.</span></label>
         <button class="btn">{{ 'Dateiänderungen übernehmen' if acc[0] == 'dateien' else 'Diesen Bereich übernehmen' }}</button>
       </form>
-      <p class="small muted">Auf dem Server: <code>sudo ubusec --accept {{ acc[0] }}</code></p>
+      <p class="small muted">Auf dem Server: <code>sudo ubusec --accept {{ acc[0] }}</code> · <a href="{{ url_for('baseline_view') }}">Was steht in der Baseline?</a> · Versehentlich übernommen? Dort lässt es sich zurücknehmen.</p>
     </div>
     {% endif %}
     {% if f.verify and actions %}

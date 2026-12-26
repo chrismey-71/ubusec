@@ -4,6 +4,14 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 
 ## 1.6.10 – unveröffentlicht
 
+- **Baseline ansehen und Übernahmen zurücknehmen.**
+  - Neue Seite Einstellungen → Baseline: zeigt je Bereich, was als „bekannt und gewollt“ gespeichert ist (Benutzer,
+    sudo-Regeln, SSH-Schlüssel, Ports, Cronjobs, Dienste, SUID-Dateien), mit Datum der letzten Übernahme. Passwörter in
+    Cronjob-Zeilen sind unkenntlich gemacht. Auf dem Server: `sudo ubusec --baseline-show [BEREICH]`.
+  - Vor jeder Übernahme sichert ubusec den bisherigen Stand (`/root/ubusec/baseline/`, die letzten 10; bei „dateien“
+    auch die rkhunter- und AIDE-Datenbank). Die Seite listet die letzten Übernahmen (wann, was, von wem) und bietet
+    „Zurücknehmen“; auf dem Server `sudo ubusec --accept-undo [BEREICH]`. Danach meldet der nächste Scan die damals
+    übernommenen Änderungen wieder.
 - **Meldungen mit hohem Risiko lassen sich nicht mehr ausblenden.** Betroffen: alles der Stufen Hoch und Kritisch,
   alle Meldungen aus Baseline, Virenscan, Rootkit-Suche und Integritätsprüfung (außer Info) sowie Webshell-Verdacht,
   Prozesse aus temporären Verzeichnissen, öffentlich abrufbare Schlüsseldateien. Dort gibt es keinen Knopf

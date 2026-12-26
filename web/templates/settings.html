@@ -284,6 +284,12 @@
 </section>
 
 {# ----------------------------------------------------------- Fehlalarme #}
+<section class="setting" id="baseline">
+  <h2>Baseline</h2>
+  <p>Der bekannte gute Zustand: Benutzer, sudo-Regeln, SSH-Schlüssel, Ports, Cronjobs, Dienste und SUID-Dateien, gegen
+    den jeder Scan vergleicht. <a class="btn btn-quiet" href="{{ url_for('baseline_view') }}">Baseline ansehen und Übernahmen zurücknehmen</a></p>
+</section>
+
 <section class="setting" id="fehlalarme">
   <h2>Ausgeblendete Fehlalarme</h2>
   {% if ignores is none %}
