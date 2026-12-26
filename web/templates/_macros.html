@@ -88,9 +88,10 @@
           {% if res.verdict == 'ok' %}
             Die Meldung ist ein <b>Fehlalarm</b> – es gibt nichts zu beheben.
             {% if f.module == 'baseline' %}Übernimm den neuen Stand mit „Diesen Bereich übernehmen“ (oben), dann verschwindet sie.
+            {% elif protected(f) %}Diese Art Meldung lässt sich wegen ihres Risikos nicht ausblenden; beim nächsten Scan bewertet ubusec sie neu.
             {% else %}Klick unten auf <b>„Als Fehlalarm ausblenden“</b>, dann erscheint sie in künftigen Berichten nicht mehr.{% endif %}
           {% elif res.verdict == 'warn' %}
-            Sieh dir die gelb markierten Zeilen an. Kennst du jede davon und ist sie gewollt, kannst du die Meldung ausblenden.
+            Sieh dir die gelb markierten Zeilen an.{% if not protected(f) %} Kennst du jede davon und ist sie gewollt, kannst du die Meldung ausblenden.{% endif %}
             Sonst den Hinweisen oben folgen und danach „Bereich neu scannen“.
           {% elif res.verdict == 'bad' %}
             <b>Nicht ausblenden.</b> Hier stimmt etwas wirklich nicht – folge den Notfall-Hinweisen und lass den Server prüfen.
@@ -155,7 +156,7 @@
         <button class="btn btn-quiet" title="Nur diesen Bereich neu scannen – sinnvoll, nachdem du etwas geändert hast">Bereich neu scannen (nach dem Beheben)</button>
       </form>
       {% endif %}
-      {% if vv != 'bad' and not (vv == 'ok' and f.module == 'baseline') %}
+      {% if vv != 'bad' and not protected(f) %}
       <form method="post" action="{{ url_for('ignore') }}">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <input type="hidden" name="report" value="{{ r.id }}">
@@ -164,7 +165,8 @@
       </form>
       {% endif %}
     </div>
-    {% if not vv %}<p class="small muted actions-help">Nach dem Beheben „Bereich neu scannen“. Ist die Meldung sicher harmlos, „Als Fehlalarm ausblenden“.</p>{% endif %}
+    {% if protected(f) %}<p class="small muted actions-help">Wegen des hohen Risikos lässt sich diese Meldung nicht ausblenden – sie verschwindet, wenn die Ursache behoben{% if f.module == 'baseline' %} oder der Bereich nach Prüfung übernommen{% endif %} ist.</p>
+    {% elif not vv %}<p class="small muted actions-help">Nach dem Beheben „Bereich neu scannen“. Ist die Meldung sicher harmlos, „Als Fehlalarm ausblenden“.</p>{% endif %}
     {% endif %}
   </div>
 </details>

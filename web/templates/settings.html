@@ -299,7 +299,8 @@
   <ul class="ignorelist">
     {% for e in ignores %}
     <li>
-      <div><code>{{ e.pattern }}</code>{% if e.note %}<br><span class="muted small">{{ e.note }}</span>{% endif %}</div>
+      <div><code>{{ e.pattern }}</code>{% if e.note %}<br><span class="muted small">{{ e.note }}</span>{% endif %}
+        {% if pattern_protected(e.pattern) %}<br><span class="warn-text small">Wirkt nicht mehr: Meldungen dieser Art haben ein hohes Risiko und werden immer angezeigt. Eintrag kann entfernt werden.</span>{% endif %}</div>
       <form method="post" action="{{ url_for('unignore') }}">
         <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="pattern" value="{{ e.pattern }}">
         <button class="btn btn-quiet">Wieder anzeigen</button>

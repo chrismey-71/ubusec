@@ -120,14 +120,26 @@ SUPPRESSED=0
 # statt sofort mit „Could not get lock /var/lib/dpkg/lock-frontend“ abzubrechen
 apt-get() { command apt-get -o DPkg::Lock::Timeout=300 "$@"; }
 
+# Meldungen mit hohem Risiko lassen sich nicht ausblenden – Einträge in ignore.list greifen bei ihnen nicht
+# (gleiche Regel wie protected() in der Weboberfläche)
+PROTECT_MODS=" baseline malware rootkit integrity "
+PROTECT_RX='Webshell|temporären Verzeichnissen|Schlüssel- oder Zugangsdateien|infizierte Dateien|gelöschten Dateien|Einbruch'
+protected() { # protected SCHWERE MODUL MELDUNG
+  [[ $1 == HOCH || $1 == KRITISCH ]] && return 0
+  [[ $PROTECT_MODS == *" $2 "* ]] && [ "$1" != INFO ] && return 0
+  [[ $3 =~ $PROTECT_RX ]]
+}
+
 add() {
   local sev=$1 mod=$2 msg=$3; shift 3
   local det="" i
   for i in "$@"; do i=${i//$'\t'/ }; i=${i//$'\n'/ }; det+="${det:+$'\x1f'}$i"; done
   msg=${msg//$'\t'/ }; msg=${msg//$'\n'/ }
-  for i in "${IGNORES[@]}"; do
-    if [[ "$mod|$msg|$det" =~ $i ]]; then SUPPRESSED=$((SUPPRESSED+1)); return 0; fi
-  done
+  if ! protected "$sev" "$mod" "$msg"; then
+    for i in "${IGNORES[@]}"; do
+      if [[ "$mod|$msg|$det" =~ $i ]]; then SUPPRESSED=$((SUPPRESSED+1)); return 0; fi
+    done
+  fi
   printf '%s\t%s\t%s\t%s\t%s\n' "${RANK[$sev]}" "$sev" "$mod" "$msg" "$det" >>"$FINDINGS"
 }
 
@@ -824,8 +836,22 @@ mod_firewall() {
     done
     add HOCH firewall "Riskante Dienste lauschen öffentlich: $risk_h" "${adv[@]}"
   fi
-  [ -n "$risk_m" ] && add MITTEL firewall "Admin-/Web-Oberflächen öffentlich erreichbar: $risk_m" \
-    "Empfehlung: per Firewall auf eigene IP-Adressen einschränken"
+  if [ -n "$risk_m" ]; then
+    # Webmin/Usermin: Ohne feste IP-Adresse ist „nur für die eigene IP freigeben“ kaum machbar – was schützt stattdessen?
+    local wdet=() wsev=MITTEL tfa=0 blk=0 msc=/etc/webmin/miniserv.conf bf bt
+    if [[ $risk_m == *10000/* || $risk_m == *20000/* ]] && [ -f "$msc" ]; then
+      grep -qsE '^twofactor_provider=\S' "$msc" && tfa=1
+      bf=$(sed -n 's/^blockhost_failures=//p' "$msc" | tail -1); bt=$(sed -n 's/^blockhost_time=//p' "$msc" | tail -1)
+      [[ ${bf:-0} =~ ^[1-9][0-9]*$ ]] && (( bf <= 5 )) && [[ ${bt:-0} =~ ^[0-9]+$ ]] && (( bt >= 600 )) && blk=1
+      wdet+=("Zwei-Faktor-Anmeldung in Webmin: $( ((tfa)) && echo "eingeschaltet ✓" || echo "AUS – Webmin → Webmin-Konfiguration → Zwei-Faktor-Authentifizierung")")
+      wdet+=("Sperre gegen Passwort-Rater: $( ((blk)) && echo "nach $bf Fehlversuchen für $((bt/60)) Minuten ✓" || echo "zu schwach (nach ${bf:-?} Fehlversuchen für ${bt:-?} Sekunden)")")
+      [[ $risk_m == *20000/* ]] && wdet+=("20000 = Usermin (Webmail/Einstellungen für Postfach-Benutzer) – wird es nicht genutzt: sudo systemctl disable --now usermin")
+      [[ $risk_m == */udp* ]] && wdet+=("UDP 10000/20000 dient nur der Suche nach anderen Webmin-Servern – abschaltbar: Webmin-Konfiguration → Ports und Adressen → „Auf Broadcasts lauschen“: Nein")
+      (( tfa && blk )) && wsev=NIEDRIG
+    fi
+    add "$wsev" firewall "Admin-/Web-Oberflächen öffentlich erreichbar: $risk_m" "${wdet[@]}" \
+      "Ohne feste IP-Adresse: Zwei-Faktor-Anmeldung + Sperre gegen Rater, oder Webmin nur über einen SSH-Tunnel erreichbar machen (siehe Hinweis)"
+  fi
   [ -n "$list" ] && add INFO firewall "Öffentlich lauschende Ports: $list"
   return 0
 }
@@ -3208,6 +3234,7 @@ process_queue() { # process_queue req|ctl
           binaries) vrx='^[a-z0-9._+-]{1,40}$' ;;
           pkgfiles|fileinfo|phpscan) vrx='^/[A-Za-z0-9._/@+:-]{1,300}$' ;;
           ports) vrx='^[0-9]{1,5}$' ;;
+          wtmp) vrx='^([0-9]{12}|latest)$' ;;
           *) audit "ABGELEHNT $user: Prüfart '$vk'"; continue ;;
         esac
         [[ $vid =~ ^[a-f0-9]{16}$ ]] || { audit "ABGELEHNT $user: Prüf-ID"; continue; }
@@ -3229,7 +3256,7 @@ process_queue() { # process_queue req|ctl
         # sichert vor jeder Änderung und nimmt sie bei Fehlern der Website selbst zurück
         local fo=${REQ[op]:-} fk=${REQ[kind]:-} ft=${REQ[target]:-} fd=${REQ[domain]:-} fid=${REQ[id]:-} fdir=$STATE_DIR/fixes
         [[ $fo =~ ^(apply|undo)$ ]] || { audit "ABGELEHNT $user: Korrektur-Aktion"; continue; }
-        [[ $fk =~ ^(wp-chmod|wp-fileedit|wp-uploads|wp-archive-block|wp-xmlrpc|wp-cron|wp-cache|wp-debug|wp-salts|wp-author|cfg-chmod|nc-perms|nc-debug|https-redirect|postfix-tls|postfix-rbl|f2b-collabora|f2b-mail|unattended|freshclam|svc-restart|proc-restart|svc-rpcbind|sysctl|ssh-safe|ssh-root-keyonly|postfix-banner|postfix-greylist|bind-version|php-ini|quarantine|sticky|wp-update|wp-includes|no-index|rc-installer|rc-logs|apache-harden|web-headers|le-renew|vmin-spam|mysql-clean|keys-chmod|apt-security|reboot-plan|apport-off|proto-block)$ ]] \
+        [[ $fk =~ ^(wp-chmod|wp-fileedit|wp-uploads|wp-archive-block|wp-xmlrpc|wp-cron|wp-cache|wp-debug|wp-salts|wp-author|cfg-chmod|nc-perms|nc-debug|https-redirect|postfix-tls|postfix-rbl|f2b-collabora|f2b-mail|unattended|freshclam|svc-restart|proc-restart|svc-rpcbind|sysctl|ssh-safe|ssh-root-keyonly|postfix-banner|postfix-greylist|bind-version|php-ini|quarantine|sticky|wp-update|wp-includes|no-index|rc-installer|rc-logs|apache-harden|web-headers|le-renew|vmin-spam|mysql-clean|keys-chmod|apt-security|reboot-plan|apport-off|proto-block|webmin-harden)$ ]] \
           || { audit "ABGELEHNT $user: Korrektur-Art '$fk'"; continue; }
         [[ $fid =~ ^[a-f0-9]{16}$ ]] || { audit "ABGELEHNT $user: Korrektur-ID"; continue; }
         local fok=0
@@ -3250,6 +3277,7 @@ process_queue() { # process_queue req|ctl
           reboot-plan) [ "$ft" = reboot ] && fok=1 ;;
           apport-off) [ "$ft" = apport ] && fok=1 ;;
           proto-block) [ "$ft" = kernel-modules ] && fok=1 ;;
+          webmin-harden) [ "$ft" = webmin ] && fok=1 ;;
           keys-chmod) [[ $ft =~ ^/(root|home/[A-Za-z0-9._-]+)/\.ssh/authorized_keys[A-Za-z0-9._-]*$ ]] && fok=1 ;;
           bind-version) [ "$ft" = bind ] && fok=1 ;;
           sticky) [[ $ft =~ ^/[A-Za-z0-9._/@+:-]{1,300}$ && $ft != *"/../"* && $ft != /proc* && $ft != /sys* ]] && fok=1 ;;

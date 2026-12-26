@@ -352,12 +352,26 @@ _H = [
                "Redis (6379) – in /etc/redis/redis.conf: bind 127.0.0.1 ::1",
                "Oder per Firewall sperren: sudo ufw deny <port>"], effort="15 Min")),
     (r"^firewall\|Admin-/Web-Oberflächen öffentlich", dict(
-        why="Webmin/Virtualmin-Oberflächen geben bei erfolgreichem Angriff Root-Zugriff. Sie sollten nur von deinen "
-            "eigenen Adressen erreichbar sein.",
-        steps=["$ sudo ufw allow from <deine-IP> to any port 10000 proto tcp",
-               "$ sudo ufw deny 10000/tcp",
-               "Alternativ in Webmin: Webmin-Konfiguration → IP-Zugriffskontrolle.",
-               "Mit wechselnder IP: Zugriff über VPN (z. B. WireGuard) oder SSH-Tunnel."], effort="15 Min")),
+        why="Webmin/Virtualmin (Port 10000) und Usermin (20000) geben bei erfolgreichem Angriff Zugriff auf den Server – "
+            "Webmin sogar als root. Angreifer probieren dort rund um die Uhr Passwörter durch. Ohne feste IP-Adresse lässt "
+            "sich der Zugang nicht auf „nur ich“ beschränken; dann zählt, dass ein erratenes Passwort allein nicht reicht "
+            "und Rater schnell gesperrt werden. Sind Zwei-Faktor-Anmeldung und Sperre eingerichtet, stuft ubusec die "
+            "Meldung auf „niedrig“ herab.",
+        steps=["1. Zwei-Faktor-Anmeldung (wichtigster Schritt): Webmin → Webmin-Konfiguration → Zwei-Faktor-Authentifizierung "
+               "→ „Google Authenticator“ wählen; danach Webmin → Webmin-Benutzer → dein Benutzer → Zwei-Faktor einrichten "
+               "(QR-Code mit einer Authenticator-App scannen).",
+               "2. Sperre gegen Passwort-Rater: Knopf „Sperre gegen Passwort-Rater schärfen“ unten (5 Fehlversuche → 1 Stunde).",
+               "3. Usermin (Port 20000) nur behalten, wenn Postfach-Benutzer es nutzen (Webmail, Passwort ändern) – sonst:",
+               "$ sudo systemctl disable --now usermin",
+               "4. UDP 10000/20000 dient nur der Suche nach anderen Webmin-Servern: Webmin-Konfiguration → Ports und Adressen → "
+               "„Auf Broadcasts lauschen“: Nein.",
+               "Am sichersten (ohne feste IP): Webmin nur über SSH-Tunnel – wie die ubusec-Oberfläche. In "
+               "/etc/webmin/miniserv.conf die Zeile bind=127.0.0.1 ergänzen, dann sudo systemctl restart webmin. Aufruf "
+               "danach: auf dem eigenen Rechner ssh -L 10000:127.0.0.1:10000 benutzer@server, im Browser https://localhost:10000. "
+               "Vorher prüfen, dass der SSH-Zugang funktioniert – sonst sperrst du dich aus Webmin aus.",
+               "Mit fester IP-Adresse (z. B. Büro): sudo ufw allow from <deine-IP> to any port 10000 proto tcp und "
+               "sudo ufw deny 10000/tcp – oder Webmin-Konfiguration → IP-Zugriffskontrolle (erlaubt auch DynDNS-Namen)."],
+        effort="15 Min")),
     (r"^firewall\|Öffentlich lauschende Ports", dict(
         why="Überblick: Jeder dieser Ports ist ein möglicher Zugang. Was nicht gebraucht wird, sollte abgeschaltet werden.",
         steps=["Unbekannten Dienst identifizieren: sudo ss -tulpn | grep :<port>",
@@ -1278,9 +1292,20 @@ _H = [
     (r"^mail\|DKIM-Schlüssel fehlt im DNS", dict(
         why="Der Server signiert die Mails, aber der öffentliche Schlüssel steht nicht im DNS – die Signatur gilt dann als "
             "ungültig, und DMARC schlägt fehl.",
-        steps=["Virtualmin: Email Settings → DomainKeys Identified Mail → unten steht der DNS-Eintrag.",
-               "Beim DNS-Anbieter einen TXT-Eintrag SELECTOR._domainkey mit diesem Wert anlegen.",
-               "Prüfen: dig +short TXT SELECTOR._domainkey.DOMAIN"], effort="15 Min")),
+        steps=["Zuerst je Domain entscheiden: Verschickt sie Mails? Hinter jeder Domain steht, wie viele Mails mit diesem "
+               "Absender im Mail-Protokoll stehen. Auch Kontaktformulare von WordPress & Co. zählen als Versand.",
+               "A) Domain verschickt Mails → DKIM einrichten: Virtualmin → Email Settings → DomainKeys Identified Mail → unten "
+               "steht der DNS-Eintrag; beim DNS-Anbieter (bzw. Virtualmin → DNS Settings) einen TXT-Eintrag "
+               "SELECTOR._domainkey mit diesem Wert anlegen. Prüfen: dig +short TXT SELECTOR._domainkey.DOMAIN",
+               "B) Domain verschickt nie Mails → als „sendet nie“ kennzeichnen. Dann können Spammer sie nicht als Absender "
+               "missbrauchen, und ubusec verlangt kein DKIM mehr. Den vorhandenen SPF-TXT-Eintrag (beginnt mit v=spf1) "
+               "ersetzen durch:  v=spf1 -all",
+               "Dazu für B passend: TXT-Eintrag _dmarc.DOMAIN mit  v=DMARC1; p=reject;  – und, wenn die Domain auch keine "
+               "Mails empfängt (keine Postfächer), ein „Null-MX“: MX-Eintrag mit Priorität 0 und Ziel „.“.",
+               "In Virtualmin: Domain wählen → DNS Settings → DNS Records → den TXT-Eintrag mit v=spf1 bearbeiten. Liegt das "
+               "DNS beim Anbieter (z. B. netcup), dort im DNS-Bereich der Domain.",
+               "Prüfen: dig +short TXT DOMAIN – danach meldet ubusec die Domain als „ohne Mailversand“ (Info)."],
+        effort="15 Min")),
     (r"^mail\|fail2ban schützt die Mail-Anmeldung nicht", dict(
         why="Bots probieren rund um die Uhr Passwörter für Postfächer aus. Wird eins erraten, verschickt der Server Spam "
             "und landet auf Sperrlisten.",

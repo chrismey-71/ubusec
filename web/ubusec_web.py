@@ -275,6 +275,9 @@ VERIFY_TEXT = {
     "pkgfiles": ("Soll ubusec das für dich prüfen?",
                  "ubusec lädt die zugehörigen Ubuntu-Pakete frisch herunter und vergleicht die Dateien byte-genau mit dem "
                  "Original. Ändert nichts am System."),
+    "wtmp": ("Anmeldeprotokoll ansehen",
+             "Zeigt die Einträge rund um den gelöschten Eintrag und die letzten 30 Anmeldungen, Neustarts und Abstürze "
+             "(last -x). Passt die Lücke zu einem Neustart oder Absturz, ist sie harmlos. Ändert nichts am System."),
     "fileinfo": ("Soll ubusec die Dateien für dich ansehen?",
                  "Steckbrief je Datei: Art, Größe, Besitzer, Änderungsdatum, Prüfsumme, zugehöriges Paket und welche "
                  "Prozesse sie gerade nutzen. Ändert nichts am System."),
@@ -311,6 +314,10 @@ def verify_spec(f):
         args = [m for m in _PATH_TOKEN.findall(text) if not m.startswith((LOG_DIR + "/", STATE_DIR + "/", "/proc/"))]
     elif mod == "web" and re.search(r"PHP-Dateien in Upload|Webshell-Mustern|Testdateien von Anwendungen", msg):
         kind, args = "phpscan", [d for d in det if re.fullmatch(r"/[A-Za-z0-9._/@+:-]{1,300}", d)]
+    elif mod == "rootkit" and re.search(r"chkwtmp", msg, re.I):
+        kind = "wtmp"
+        m = re.search(r"(\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2})", msg)
+        args = ["%s%s%s%s%s" % (m.group(3), m.group(2), m.group(1), m.group(4), m.group(5))] if m else ["latest"]
     elif mod == "rootkit" and re.search(r"temporären|/dev/shm|versteckte|Hidden|aus gelöschten|Linux\.Xor\.DDoS", text):
         kind = "fileinfo"
         # ubusecs eigene Rohdaten-Listen („… und N weitere“) nicht mitprüfen
@@ -473,6 +480,10 @@ FIX_TEXT = {
     "apport-off": ("apport abschalten",
                    "Schaltet die automatischen Absturzberichte ab (/etc/default/apport, Dienst) und setzt fs.suid_dumpable "
                    "auf 0."),
+    "webmin-harden": ("Sperre gegen Passwort-Rater schärfen",
+                      "Stellt Webmins und Usermins eigene Sperre ein: nach 5 Fehlversuchen wird die Adresse (und das Konto) "
+                      "eine Stunde gesperrt; Fehlversuche landen im Systemprotokoll. Strengere eigene Werte bleiben. Webmin "
+                      "startet dabei kurz neu – eine offene Webmin-Seite einfach neu laden."),
     "proto-block": ("Protokolle sperren",
                     "Sperrt dccp, sctp, rds und tipc in /etc/modprobe.d/ubusec-protokolle.conf, damit der Kernel sie nicht "
                     "mehr automatisch lädt."),
@@ -591,6 +602,9 @@ def fix_specs(f, report):
         add("reboot-plan", "reboot")
     if mod == "config" and msg.startswith("Absturzberichte (apport) aktiv"):
         add("apport-off", "apport")
+    if mod == "firewall" and msg.startswith("Admin-/Web-Oberflächen öffentlich erreichbar") and \
+            any(d.startswith("Sperre gegen Passwort-Rater") and "zu schwach" in d for d in det):
+        add("webmin-harden", "webmin")
     if mod == "config" and msg.startswith("Selten genutzte Netzwerkprotokolle nicht gesperrt"):
         add("proto-block", "kernel-modules")
     if mod == "firewall" and re.search(r"(^|\s|: )111/(tcp|udp)\(rpcbind\)", msg):
@@ -656,7 +670,7 @@ def fix_specs(f, report):
                 add("wp-archive-block", dd, last_host)
     for x in out:
         if not (re.fullmatch(r"/(home|var/www|srv|etc/php)/[A-Za-z0-9._/@+:-]{1,300}|rpcbind|kernel|sshd|postfix|bind|fail2ban|apt|"
-                             r"clamav|services|apache|mysql|reboot|apport|kernel-modules|collabora:[a-z_][a-z0-9_-]{0,31}|"
+                             r"clamav|services|apache|mysql|reboot|apport|kernel-modules|webmin|collabora:[a-z_][a-z0-9_-]{0,31}|"
                              r"[A-Za-z0-9@_.-]{1,80}\.service", x["target"])
                 or (x["kind"] == "keys-chmod" and re.fullmatch(r"/(root|home/[A-Za-z0-9._-]+)/\.ssh/authorized_keys[A-Za-z0-9._-]*", x["target"]))
                 or (x["kind"] in ("https-redirect", "web-headers", "le-renew", "vmin-spam") and re.fullmatch(r"[A-Za-z0-9.-]{3,253}", x["target"]))
@@ -761,6 +775,22 @@ def accept_area(f):
     if f.get("module") == "rootkit" and msg.startswith("rkhunter:") and "properties have changed" in msg:
         return "dateien", "Dateiänderungen (rkhunter und AIDE)"
     return None
+
+
+# Meldungen mit hohem Risiko: kein „Als Fehlalarm ausblenden“ (gleiche Regel wie protected() in ubusec)
+PROTECT_MODS = {"baseline", "malware", "rootkit", "integrity"}
+PROTECT_RX = re.compile(r"Webshell|temporären Verzeichnissen|Schlüssel- oder Zugangsdateien|infizierte Dateien|gelöschten Dateien|Einbruch")
+
+
+def protected(f):
+    sev, mod, msg = f.get("severity", ""), f.get("module", ""), f.get("message", "")
+    return sev in ("HOCH", "KRITISCH") or (mod in PROTECT_MODS and sev != "INFO") or bool(PROTECT_RX.search(msg))
+
+
+def pattern_protected(pat):
+    """Betrifft ein Eintrag der Fehlalarm-Liste eine geschützte Meldungsart? (dann wirkt er nicht mehr)"""
+    m = re.match(r"\^([a-z]+)\\\|", pat)
+    return bool(m and m.group(1) in PROTECT_MODS) or bool(PROTECT_RX.search(pat.replace("\\", "")))
 
 
 def report_paths():
@@ -1674,7 +1704,7 @@ def create_app():
     @app.context_processor
     def ctx():
         return dict(NEW_VERSION=update_info() if session.get("user") else None, MODULES=MODULES, MOD_TITLE=MOD_TITLE, SEVERITIES=SEVERITIES, SEV_NAME=SEV_NAME,
-                    accept_area=accept_area,
+                    accept_area=accept_area, protected=protected, pattern_protected=pattern_protected,
                     QUICK=QUICK, csrf=session.get("csrf", ""), user=session.get("user"),
                     host=os.uname().nodename, INCIDENT=INCIDENT, VERSION=VERSION)
 
@@ -2111,6 +2141,9 @@ def create_app():
             f = r["findings"][int(request.form.get("idx", "-1"))]
         except (TypeError, ValueError, IndexError, KeyError):
             abort(400)
+        if protected(f):
+            flash("Diese Meldung hat ein hohes Risiko und lässt sich nicht ausblenden – bitte die Ursache prüfen und beheben.", "error")
+            return redirect(request.referrer or url_for("recommendations"))
         # Zahlen in der Meldung durch Platzhalter ersetzen, damit das Muster auch bei
         # wechselnden Anzahlen greift
         msg = re.sub(r"\d+", "\x00", f["message"])

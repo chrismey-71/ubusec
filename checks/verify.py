@@ -476,6 +476,45 @@ def wtmp_analysis(items):
     return findings
 
 
+def wtmp_view(args):
+    """Anmeldeprotokoll zum Ansehen: Umfeld eines gelöschten Eintrags (±3 Stunden) und die letzten 30 Einträge."""
+    import datetime
+    rows = []
+    lines = []
+    for f in sorted(glob.glob("/var/log/wtmp*")):
+        if not f.endswith((".gz", ".xz")):
+            lines += run(["last", "-F", "-x", "-w", "-f", f], 60)[1].splitlines()
+
+    def row(l, label=""):
+        lm = LAST_RX.match(l)
+        st = "info"
+        if lm and lm.group(1) in ("reboot", "shutdown"):
+            st = "ok"
+        if re.search(r"\bcrash\b|\bdown\b", l):
+            st = "ok"           # Absturz/Herunterfahren während einer Sitzung – erklärt leere Einträge
+        return {"item": label or (_ptime(lm.group(4)).strftime("%d.%m.%Y %H:%M") if lm and _ptime(lm.group(4)) else "–"),
+                "result": re.sub(r" {2,}", "  ", l.strip())[:200], "state": st}
+    for a in args:
+        if not re.fullmatch(r"\d{12}", a):
+            continue
+        t = datetime.datetime.strptime(a, "%Y%m%d%H%M")
+        lo, hi = t - datetime.timedelta(hours=3), t + datetime.timedelta(hours=3)
+        near = []
+        for l in lines:
+            lm = LAST_RX.match(l)
+            st = _ptime(lm.group(4)) if lm else None
+            if st and lo <= st <= hi:
+                near.append(row(l))
+        rows.append({"item": "Zeitraum", "result": "Einträge von %s bis %s (gelöschter Eintrag: %s)"
+                     % (lo.strftime("%d.%m. %H:%M"), hi.strftime("%d.%m. %H:%M"), t.strftime("%d.%m.%Y %H:%M")), "state": "info"})
+        rows += near[:40] or [{"item": "–", "result": "In diesem Zeitraum steht nichts mehr im Anmeldeprotokoll", "state": "warn"}]
+    rows.append({"item": "Neueste", "result": "Die letzten 30 Einträge (last -x): Anmeldungen, Neustarts, Herunterfahren", "state": "info"})
+    rows += [row(l) for l in lines if l.strip() and not l.startswith("wtmp")][:30]
+    rows.append({"item": "Lesehilfe", "result": "reboot/shutdown = Neustart; „crash“ oder „down“ = Sitzung endete durch Absturz/"
+                 "Neustart – das erklärt einen leeren Eintrag. Unbekannte Benutzer oder IP-Adressen sind verdächtig.", "state": "info"})
+    return rows
+
+
 def chk_classify(infile, outfile):
     """chkrootkit-Abschnitte („WARNING: …“) einzeln bewerten und als Befunde ausgeben (F/D-Zeilen)."""
     lines = [l.rstrip("\n") for l in open(infile, errors="replace")]
@@ -607,6 +646,8 @@ def main():
         rows = phpscan([a for a in args if PATH_RX.match(a) and "/../" not in a])
     elif kind == "ports":
         rows = ports([a for a in args if PORT_RX.match(a)])
+    elif kind == "wtmp":
+        rows = wtmp_view([a for a in args if re.fullmatch(r"\d{12}|latest", a)])
     else:
         sys.exit(2)
     states = {r["state"] for r in rows}
@@ -615,6 +656,8 @@ def main():
                "warn": "Nicht eindeutig – bitte die markierten Zeilen ansehen.",
                "bad": "Abweichung gefunden – bitte die Notfall-Hinweise befolgen.",
                "info": "Ergebnis der Prüfung:"}[verdict]
+    if kind == "wtmp":     # reine Anzeige – die Bewertung trifft der Mensch anhand der Lesehilfe
+        verdict, summary = "info", "Anmeldeprotokoll – Ausschnitt (grün: Neustart oder Absturz)"
     doc = {"kind": kind, "time": int(time.time()), "verdict": verdict, "summary": summary, "rows": rows}
     tmp = out + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:

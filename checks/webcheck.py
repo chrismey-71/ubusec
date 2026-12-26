@@ -2475,12 +2475,28 @@ def check_dkim(conf, domains):
     signed = [d.strip().lower() for d in dom.group(1).split(",")] if dom else []
     if dom and dom.group(1).startswith("/"):
         signed = [l.split()[0].lower() for l in (read(dom.group(1)) or "").splitlines() if l.strip() and not l.startswith("#")]
+    # Wie viele Mails mit Absender @domain stehen im aktuellen Mail-Protokoll? (Hilft bei der Entscheidung DKIM vs. „sendet nie“)
+    mlog = read("/var/log/mail.log", 50 << 20) + read("/var/log/mail.log.1", 50 << 20)
+    sent = {}
+    for m in re.finditer(r"from=<[^>@\s]+@([A-Za-z0-9.-]+)>", mlog):
+        k = m.group(1).lower()
+        sent[k] = sent.get(k, 0) + 1
     for d in sorted(set(domains)):
         if signed and d not in signed:
             continue
+        # Domains, die per SPF „v=spf1 -all“ als „sendet nie Mails“ gekennzeichnet sind, brauchen kein DKIM
+        if any(re.fullmatch(r'"?v=spf1\s+-all"?', t.strip(), re.I) for t in dig_pub(d, "TXT")):
+            agg("INFO", "Domains ohne Mailversand (SPF „-all“) – DKIM nicht nötig ({domains})", d)
+            continue
         if not any("v=dkim1" in t.lower() or "p=" in t for t in dig_pub("%s._domainkey.%s" % (sel, d), "TXT")):
+            hint = ""
+            if mlog:
+                n = sent.get(d, 0)
+                hint = (" · im Mail-Protokoll %d Mails von @%s → DKIM einrichten" % (n, d)) if n else \
+                    (" · im Mail-Protokoll keine Mails von @%s – sendet die Domain nie, stattdessen SPF „v=spf1 -all“ setzen "
+                     "(siehe Hinweis)" % d)
             agg("MITTEL", "DKIM-Schlüssel fehlt im DNS ({domains})",
-                "%s – TXT-Eintrag %s._domainkey.%s anlegen (Wert: Virtualmin → Email Settings → DKIM)" % (d, sel, d))
+                "%s – TXT-Eintrag %s._domainkey.%s anlegen (Wert: Virtualmin → Email Settings → DKIM)%s" % (d, sel, d, hint))
 
 
 def check_fail2ban_mail():

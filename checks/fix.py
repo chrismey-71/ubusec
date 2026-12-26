@@ -173,6 +173,7 @@ def write_like(path, text, ref_dir_owner=None):
 
 
 def restore(changes):
+    later = []      # Dienste erst neu starten, wenn alle Dateien zurück sind
     for c in reversed(changes):
         if "moved" in c:
             if not os.path.exists(c["moved"]):
@@ -186,6 +187,9 @@ def restore(changes):
                         os.chmod(path, mode)
                 except OSError:
                     pass
+            continue
+        if "restart_after_undo" in c:    # Dienst mit der wiederhergestellten Konfiguration neu starten (s. u.)
+            later.append(c["restart_after_undo"])
             continue
         if "tree" in c:
             if os.path.exists(c["tree_backup"]):
@@ -269,6 +273,8 @@ def restore(changes):
             os.chmod(p, c["mode"])
         elif os.path.exists(p):
             os.remove(p)
+    for svc in later:
+        run(["systemctl", "restart", svc], 60)
 
 
 def reload_after(kind):
@@ -812,6 +818,56 @@ def do_f2b_mail(target, fdir, changes):
     if "postfix-sasl" not in st or "dovecot" not in st:
         raise Refuse("Die Jails starten nicht – zurückgenommen.")
     return "fail2ban sperrt jetzt Adressen, die Postfach-Passwörter raten (SMTP-Anmeldung und IMAP/POP3).", ["+ " + jail]
+
+
+MINISERV_CONFS = ("/etc/webmin/miniserv.conf", "/etc/usermin/miniserv.conf")
+MINISERV_WANT = {"blockhost_failures": "5", "blockhost_time": "3600", "blockuser_failures": "5", "blockuser_time": "3600",
+                 "syslog": "1"}
+
+
+def do_webmin_harden(target, fdir, changes):
+    """Webmins und Usermins eigene Sperre gegen Passwort-Rater schärfen – wirkt ohne fail2ban und ohne feste IP."""
+    if target != "webmin":
+        raise Refuse("Falsches Ziel")
+    lines, services = [], []
+    for conf in MINISERV_CONFS:
+        if not os.path.isfile(conf):
+            continue
+        txt = read(conf)
+        cur = dict(re.findall(r"(?m)^([a-z_]+)=(.*)$", txt))
+        todo = {}
+        for k, v in MINISERV_WANT.items():
+            old = cur.get(k, "")
+            if k.endswith("_failures"):     # strengere eigene Werte (z. B. 3) bleiben
+                bad = not old.isdigit() or int(old) == 0 or int(old) > int(v)
+            elif k.endswith("_time"):
+                bad = not old.isdigit() or int(old) < int(v)
+            else:
+                bad = old != v
+            if bad:
+                todo[k] = v
+        if not todo:
+            continue
+        backup(fdir, conf, changes)
+        new = txt
+        for k, v in todo.items():
+            if re.search(r"(?m)^%s=" % k, new):
+                new = re.sub(r"(?m)^%s=.*$" % k, "%s=%s" % (k, v), new)
+            else:
+                new = new.rstrip("\n") + "\n%s=%s\n" % (k, v)
+        write_like(conf, new)
+        svc = "usermin" if "/usermin/" in conf else "webmin"
+        services.append(svc)
+        lines += ["%s: %s = %s (vorher: %s)" % (svc, k, v, cur.get(k) or "nicht gesetzt") for k, v in todo.items()]
+    if not lines:
+        return "Webmin/Usermin sperren Passwort-Rater bereits ausreichend – nichts zu tun.", []
+    for svc in services:
+        changes.append({"restart_after_undo": svc + ".service"})
+        rc, out = run(["systemctl", "restart", svc], 60)
+        if rc != 0 or run(["systemctl", "is-active", svc], 10)[1].strip() != "active":
+            raise Refuse("%s startete nach der Änderung nicht – zurückgenommen: %s" % (svc, out[-200:]))
+    return ("Webmin/Usermin sperren jetzt eine Adresse (und ein Konto) nach 5 Fehlversuchen für eine Stunde und schreiben "
+            "Fehlversuche ins Systemprotokoll."), lines
 
 
 def do_unattended(target, fdir, changes):
@@ -1676,7 +1732,7 @@ ACTIONS = {"wp-chmod": do_wp_chmod, "sticky": do_sticky, "wp-fileedit": do_wp_fi
            "no-index": do_no_index, "rc-installer": do_rc_installer, "rc-logs": do_rc_logs, "apache-harden": do_apache_harden,
            "web-headers": do_web_headers, "le-renew": do_le_renew, "vmin-spam": do_vmin_spam, "mysql-clean": do_mysql_clean,
            "keys-chmod": do_keys_chmod, "apt-security": do_apt_security, "reboot-plan": do_reboot_plan,
-           "apport-off": do_apport_off, "proto-block": do_proto_block}
+           "apport-off": do_apport_off, "proto-block": do_proto_block, "webmin-harden": do_webmin_harden}
 NO_UNDO = {"svc-restart", "proc-restart", "apt-security", "le-renew"}
 WEB_ACTIONS = {"wp-fileedit", "wp-uploads", "wp-archive-block", "wp-xmlrpc", "wp-chmod", "php-ini", "quarantine", "wp-cron",
                "wp-cache", "wp-debug", "wp-salts", "wp-author", "cfg-chmod", "nc-perms", "nc-debug", "https-redirect",

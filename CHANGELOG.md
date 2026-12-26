@@ -4,6 +4,20 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 
 ## 1.6.10 – unveröffentlicht
 
+- **Meldungen mit hohem Risiko lassen sich nicht mehr ausblenden.** Betroffen: alles der Stufen Hoch und Kritisch,
+  alle Meldungen aus Baseline, Virenscan, Rootkit-Suche und Integritätsprüfung (außer Info) sowie Webshell-Verdacht,
+  Prozesse aus temporären Verzeichnissen, öffentlich abrufbare Schlüsseldateien. Dort gibt es keinen Knopf
+  „Als Fehlalarm ausblenden“ mehr, der Server lehnt es ab, und vorhandene Einträge in der Fehlalarm-Liste greifen bei
+  ihnen nicht mehr (die Liste kennzeichnet sie mit „Wirkt nicht mehr“).
+- **chkrootkit (chkwtmp):** neuer Knopf „Anmeldeprotokoll ansehen“ – zeigt die Einträge rund um den gelöschten Eintrag
+  und die letzten 30 Anmeldungen, Neustarts und Abstürze (`last -x`) mit Lesehilfe direkt in der Weboberfläche.
+- **Webmin/Usermin öffentlich erreichbar:** ubusec prüft jetzt, ob Zwei-Faktor-Anmeldung und Webmins eigene Sperre
+  gegen Passwort-Rater eingerichtet sind – dann nur noch „niedrig“. Neuer Knopf „Sperre gegen Passwort-Rater schärfen“
+  (Webmin und Usermin: 5 Fehlversuche → 1 Stunde gesperrt, Fehlversuche ins Systemprotokoll; strengere eigene Werte
+  bleiben). Neuer Hinweis für Server ohne feste IP-Adresse: Zwei-Faktor, Sperre, Usermin abschalten, SSH-Tunnel.
+- **DKIM-Schlüssel fehlt:** Hinter jeder Domain steht, wie viele Mails mit diesem Absender im Mail-Protokoll stehen.
+  Domains, die per SPF `v=spf1 -all` als „sendet nie Mails“ gekennzeichnet sind, verlangen kein DKIM mehr (Info).
+  Der Hinweis erklärt beide Wege (DKIM einrichten oder „sendet nie“ mit SPF, DMARC und Null-MX).
 - **Baseline nur noch je Bereich übernehmen – „alles auf einmal“ gibt es nicht mehr.** Bisher bestätigte
   „Baseline übernehmen“ bzw. `ubusec --accept` alle sieben Bereiche gleichzeitig (Benutzer, sudo, SSH-Schlüssel, Ports,
   Cronjobs, Dienste, SUID) und dazu rkhunter und AIDE – wer nur einen neuen Port bestätigen wollte, segnete ein
