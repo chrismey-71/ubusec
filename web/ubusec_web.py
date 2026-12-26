@@ -1831,7 +1831,7 @@ def create_app():
         with open(os.path.join(FIX_PENDING, spec["id"]), "w") as fh:
             fh.write(str(int(time.time())))
         enqueue_ctl({"action": "fix", "op": op, "kind": spec["kind"], "target": spec["target"], "domain": spec["domain"],
-                     "id": spec["id"], "user": session["user"]})
+                     "id": spec["id"], "user": session["user"], "module": f.get("module", "")})
         return redirect((request.referrer or url_for("recommendations")).split("#")[0] + "#f-%s-%s" % (r["id"], f["idx"]))
 
     @app.route("/api/aenderung/<fid>")

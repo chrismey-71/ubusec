@@ -220,6 +220,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--action); width: 1.
 .finding[open] { background: var(--surface); }
 .finding[open] .msg { font-weight: 700; }
 .new { font-size: .8rem; font-weight: 700; color: var(--action); margin-left: .35rem; white-space: nowrap; }
+.done-tag { font-size: .8rem; font-weight: 700; color: var(--ok, #2e7d32); margin-left: .35rem; white-space: nowrap; }
+.finding.is-fixed > summary .msg { opacity: .7; }
 .new::before { content: "("; } .new::after { content: ")"; }
 .finding .body { padding: .25rem 1rem 1.25rem 7.75rem; }
 .det { margin: 0 0 1rem; padding-left: 1.1rem; color: var(--muted); font-size: .92rem; overflow-wrap: anywhere; }

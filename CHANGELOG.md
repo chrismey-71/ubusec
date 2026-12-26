@@ -4,6 +4,11 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 
 ## 1.6.9 – 2026-12-26
 
+- **Behobene Punkte verschwinden von selbst.** Nach einer Korrektur auf Knopfdruck prüft ubusec den Bereich des
+  Befunds automatisch neu (nach „Rückgängig machen“ ebenso). Bis dahin trägt der Befund sofort ein „✓ behoben“ und
+  ist abgeblendet. „Als Fehlalarm ausblenden“ ist für erledigte Punkte nicht mehr nötig – und auch nicht gedacht:
+  Es würde das Problem dauerhaft verstecken, falls es wiederkommt. Läuft gerade ein Scan, bestätigt der nächste
+  Prüflauf das Ergebnis.
 - **Linux Malware Detect schafft große Server jetzt vollständig.**
   - Bilder, Videos, Audio, PDFs und Schriften überspringt maldet (eigene Liste in `ignore_file_ext`, Einträge des
     Administrators bleiben). maldet sucht Web-Malware in Code; ClamAV prüft die Mediendateien weiter. `.ico` und

@@ -3164,7 +3164,16 @@ process_queue() { # process_queue req|ctl
         UBUSEC_STATE=$STATE_DIR UBUSEC_BACKUP=$BACKUP_DIR timeout "$fto" python3 -I "$fdirc/fix.py" "$fo" "$fk" "$ft" "$fdir/$fid.json" $fd >>"$LOG_DIR/fix.log" 2>&1 \
           || printf '{"kind":"%s","time":%s,"status":"failed","message":"Die Korrektur ist fehlgeschlagen (siehe %s).","lines":[]}\n' \
                "$fk" "$(date +%s)" "$LOG_DIR/fix.log" >"$fdir/$fid.json"
-        chgrp "$(grp)" "$fdir/$fid.json" 2>/dev/null; chmod 640 "$fdir/$fid.json" 2>/dev/null ;;
+        chgrp "$(grp)" "$fdir/$fid.json" 2>/dev/null; chmod 640 "$fdir/$fid.json" 2>/dev/null
+        # Danach den Bereich des Befunds neu prüfen lassen, damit die Meldung von selbst verschwindet (bzw. nach
+        # „Rückgängig“ wieder erscheint) – nur wenn kein Scan läuft und für den Bereich noch keiner wartet
+        local fmod=${REQ[module]:-} fq
+        if [[ " $ALL_MODULES " == *" $fmod "* ]] && grep -qE '"status": ?"(applied|nothing|undone)"' "$fdir/$fid.json" 2>/dev/null \
+           && ! grep -q '"running":true' "$STATE_DIR/status.json" 2>/dev/null \
+           && ! grep -qslx "only=$fmod" "$QUEUE_DIR"/*.req 2>/dev/null; then
+          fq="$QUEUE_DIR/$(date +%s)-fix-$fmod"
+          printf 'action=scan\nmode=quick\nonly=%s\nuser=%s\n' "$fmod" "$user" >"$fq.tmp" && mv -f "$fq.tmp" "$fq.req"
+        fi ;;
       sshkey)
         # SSH-Schlüssel für root: anzeigen, eintragen, entfernen (nur öffentliche Schlüssel, sshkeys.py prüft erneut)
         local so=${REQ[op]:-} sa=""

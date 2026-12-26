@@ -19,11 +19,16 @@
 {% endmacro %}
 
 {% macro finding(f, r, open=false, actions=true) %}
-<details class="finding sev-{{ f.severity|lower }}" id="f-{{ r.id }}-{{ f.idx }}" data-sev="{{ f.severity }}" data-new="{{ 1 if f.new else 0 }}"
+{# Alle Korrekturen dieses Befunds nach dem Bericht erfolgreich ausgeführt → als behoben markieren, bis der Prüflauf es bestätigt #}
+{% set fx = namespace(done=(f.fixes | length) > 0) %}
+{% for x in f.fixes or [] %}{% set _res = fix_result(x.id)[0] %}
+  {% if not (_res and _res.status in ('applied', 'nothing') and (_res.time or 0) > (r.finished or 0)) %}{% set fx.done = false %}{% endif %}
+{% endfor %}
+<details class="finding sev-{{ f.severity|lower }}{% if fx.done %} is-fixed{% endif %}" id="f-{{ r.id }}-{{ f.idx }}" data-sev="{{ f.severity }}" data-new="{{ 1 if f.new else 0 }}"
   data-effort="{{ f.hint.effort | effort_rank }}" data-egroup="{{ f.hint.effort | effort_group }}" {% if open %}open{% endif %}>
   <summary>
     <span class="sev">{{ SEV_NAME[f.severity] }}</span>
-    <span class="msg">{{ f.message }}{% if f.new %} <span class="new">neu</span>{% endif %}</span>
+    <span class="msg">{{ f.message }}{% if f.new %} <span class="new">neu</span>{% endif %}</span>{% if fx.done %}<span class="done-tag">✓ behoben</span>{% endif %}
     {% if f.hint.effort and f.hint.effort != '—' %}<span class="eff-tag">{{ f.hint.effort }}</span>{% endif %}
   </summary>
   <div class="body">
@@ -116,7 +121,7 @@
             <input type="hidden" name="idx" value="{{ f.idx }}"><input type="hidden" name="n" value="{{ loop.index0 }}">
             {% if res and res.status == 'applied' and not res.noundo %}
               <button class="btn btn-quiet" name="op" value="undo" data-confirm="Änderung zurücknehmen und den vorherigen Zustand wiederherstellen?">Rückgängig machen</button>
-              <span class="small muted">Der Punkt verschwindet beim nächsten Prüflauf dieses Bereichs.</span>
+              <span class="small muted">Der Bereich wird gleich automatisch neu geprüft – danach verschwindet der Punkt.</span>
             {% else %}
               <button class="btn" name="op" value="apply" data-confirm="{{ x.title }}{% if x.domain %} für {{ x.domain }}{% endif %} jetzt ausführen?{% if x.noundo %} Ein Neustart lässt sich nicht zurücknehmen.{% else %} Vorher wird gesichert; „Rückgängig machen“ ist danach möglich.{% endif %}">{{ 'Jetzt ausführen' if x.noundo else 'Jetzt ändern' }}</button>
             {% endif %}
