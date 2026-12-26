@@ -19,7 +19,7 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
   an (alle 5 Minuten, mit der PHP-Version der Domain; mit wp-cli `wp cron event run --due-now`, sonst `wp-cron.php`),
   führt ihn einmal zur Probe aus und ergänzt erst danach `define('DISABLE_WP_CRON', true);` in wp-config.php.
   Schlägt der Probelauf fehl, bleibt alles unverändert. „Rückgängig machen“ stellt Crontab und wp-config.php wieder her.
-- **17 neue Korrekturen auf Knopfdruck** (jeweils mit Sicherung, Prüfung und „Rückgängig machen“, außer bei Neustarts):
+- **16 neue Korrekturen auf Knopfdruck** (jeweils mit Sicherung, Prüfung und „Rückgängig machen“, außer bei Neustarts):
   - fail2ban gegen die Collabora-Angriffe einrichten – Filter und Jail (passend zu firewalld bzw. nftables), Test mit
     `fail2ban-client -t`, bekannte Angreifer aus den Zugriffsprotokollen werden sofort für eine Woche gesperrt.
   - fail2ban für die Mail-Anmeldung: Jails `postfix-sasl` und `dovecot` einschalten.
