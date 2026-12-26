@@ -114,12 +114,14 @@
       if (saved) {
         ebar.querySelector("input[value=" + saved.order + "]").checked = true;
         ebar.querySelectorAll("input[name=eg]").forEach((c) => { c.checked = saved.groups.includes(c.value); });
+        document.getElementById("only-fix").checked = !!saved.onlyFix;
       }
     } catch (_) { /* ohne gespeicherte Auswahl */ }
     const applyEffort = () => {
       const order = ebar.querySelector("input[name=order]:checked").value;
       const groups = Array.from(ebar.querySelectorAll("input[name=eg]:checked")).map((c) => c.value);
-      try { localStorage.setItem(KEY, JSON.stringify({ order, groups })); } catch (_) { /* egal */ }
+      const onlyFix = document.getElementById("only-fix").checked;
+      try { localStorage.setItem(KEY, JSON.stringify({ order, groups, onlyFix })); } catch (_) { /* egal */ }
       if (order === "effort") {
         items.slice().sort((a, b) => (+a.dataset.effort - +b.dataset.effort) || (sevRank[a.dataset.sev] - sevRank[b.dataset.sev]))
           .forEach((el) => flat.appendChild(el));
@@ -129,7 +131,10 @@
         items.forEach((el) => home.get(el).parent.appendChild(el));
       }
       let shown = 0;
-      items.forEach((el) => { el.hidden = !groups.includes(el.dataset.egroup); if (!el.hidden) shown++; });
+      items.forEach((el) => {
+        el.hidden = !groups.includes(el.dataset.egroup) || (onlyFix && el.dataset.fix !== "1");
+        if (!el.hidden) shown++;
+      });
       flat.hidden = order !== "effort";
       document.querySelectorAll(".sev-group").forEach((sec) => {
         sec.hidden = order === "effort" || !sec.querySelector("details.finding:not([hidden])");
@@ -147,10 +152,11 @@
     const apply = () => {
       const on = new Set([...filters.querySelectorAll("input[value]:checked")].map((i) => i.value));
       const onlyNew = document.getElementById("only-new").checked;
+      const onlyFix = document.getElementById("only-fix").checked;
       document.querySelectorAll(".mod").forEach((sec) => {
         let shown = 0;
         sec.querySelectorAll(".finding").forEach((f) => {
-          const v = on.has(f.dataset.sev) && (!onlyNew || f.dataset.new === "1");
+          const v = on.has(f.dataset.sev) && (!onlyNew || f.dataset.new === "1") && (!onlyFix || f.dataset.fix === "1");
           f.hidden = !v; if (v) shown++;
         });
         sec.classList.toggle("is-empty", sec.querySelector(".finding") !== null && shown === 0);

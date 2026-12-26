@@ -9,6 +9,8 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
   ist abgeblendet. „Als Fehlalarm ausblenden“ ist für erledigte Punkte nicht mehr nötig – und auch nicht gedacht:
   Es würde das Problem dauerhaft verstecken, falls es wiederkommt. Läuft gerade ein Scan, bestätigt der nächste
   Prüflauf das Ergebnis.
+- **„⚡ per Klick behebbar“** steht jetzt schon in der zugeklappten Zeile jedes Befunds, für den es einen Knopf gibt.
+  In den Empfehlungen und in Berichten zeigt der Filter „⚡ nur per Klick behebbare“ nur diese Punkte (wird gemerkt).
 - **Ältere Berichte kennzeichnen überholte Bereiche.** Wurde ein Bereich später erneut geprüft, steht in dem
   älteren Bericht dort „Dieser Bereich wurde danach erneut geprüft“ mit Link zum aktuellen Stand; die Meldungen von
   damals sind abgeblendet und ohne Korrektur-Knöpfe. Bisher führte z. B. ein Klick auf eine Kachel der Übersicht in
