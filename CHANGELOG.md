@@ -12,6 +12,8 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
     dran. Bisher verbrauchte ein großer Ordner vorn im Alphabet jedes Mal die ganzen 6 Stunden, die übrigen wurden
     nie geprüft.
   - Eigener Hinweis zur Meldung „Zeitbudget aufgebraucht“ (mit Befehlen, um große Ordner zu finden).
+  - Neu in den Einstellungen (Scan-Einstellungen → Linux Malware Detect): „Bilder, Videos, Audio, PDFs und Schriften
+    überspringen“ und die Höchstdauer im Vollscan (2–24 Stunden) – bisher nur über `/etc/ubusec/ubusec.conf`.
 
 ## 1.6.8 – 2026-12-26
 

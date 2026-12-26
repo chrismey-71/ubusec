@@ -198,8 +198,7 @@
         Dieser Server: {{ conf._cpus or '?' }} Kerne, {{ conf._mem_gb or '?' }} GB Arbeitsspeicher{% if conf._swap_gb and conf._swap_gb != '0' %}, {{ conf._swap_gb }} GB Swap{% endif %}.
         {% if conf._mem_limit_gb %}Speichergrenze für Scans: {{ conf._mem_limit_gb }} GB – reicht für {{ conf._clam_fit }} clamscan-Prozess{{ 'e' if conf._clam_fit != 1 }}.{% endif %}
         Scans weichen nie in den Swap aus und laufen mit niedrigster Priorität, Websites haben immer Vorrang.
-        Dieselbe Zahl gilt für Linux Malware Detect (höchstens 8) und AIDE (ab AIDE 0.18; „Automatisch“ = ein Thread je Kern, höchstens 8).
-        Gilt auch für Linux Malware Detect (dort höchstens 8; „Automatisch“: 2 je Kern, höchstens 8).</small>
+        Dieselbe Zahl gilt für Linux Malware Detect (höchstens 8; „Automatisch“: 2 je Kern) und AIDE (ab AIDE 0.18; „Automatisch“ = ein Thread je Kern, höchstens 8).</small>
       {% set par = (conf.get('CLAM_PARALLEL', '0') or '0') | int %}
       <p class="field-warn" id="clam-parallel-warn" {% if via_clamd or par <= (conf._clam_fit or 1) %}hidden{% endif %}>
         Mehr clamscan-Prozesse, als in die Speichergrenze passen ({{ conf._clam_fit or 1 }}). Einzelne Prozesse werden dann vom System beendet und ihre Dateien einzeln nachgeholt – der Scan dauert dadurch länger statt kürzer.</p></label>
@@ -230,6 +229,21 @@
         <li>Danach hier „Nextcloud-Datenordner“ ankreuzen.</li>
       </ol>
     </details>
+    <h3>Linux Malware Detect</h3>
+    <p class="small muted">Sucht im Vollscan in den Webordnern gezielt nach Web-Malware (Webshells, eingeschleuster PHP- und
+      JavaScript-Code), im Schnellscan in den Dateien der letzten zwei Tage. Gilt nur, wenn es unter Werkzeuge installiert ist.</p>
+    <label class="check"><input type="checkbox" name="MALDET_SKIP_MEDIA" {% if conf.get('MALDET_SKIP_MEDIA', '1') != '0' %}checked{% endif %}>
+      <span>Bilder, Videos, Audio, PDFs und Schriften überspringen<br><small class="muted">Linux Malware Detect sucht Schadcode
+        in Programmdateien; in Websites mit Galerien kosten Mediendateien sonst Stunden, ohne dass es darin etwas findet. Der
+        Virenscan (ClamAV) prüft sie weiterhin. .ico und .svg werden immer geprüft – darin wird Code versteckt.</small></span></label>
+    <label>Höchstdauer im Vollscan
+      <select name="MALDET_MAX_HOURS">
+        {% set mh = conf.get('MALDET_MAX_HOURS', '6') or '6' %}
+        {% for h in ['2', '4', '6', '8', '10', '12', '16', '24'] %}<option value="{{ h }}" {% if mh == h %}selected{% endif %}>{{ h }} Stunden{% if h == '6' %} (Standard){% endif %}</option>{% endfor %}
+        {% if mh not in ['2', '4', '6', '8', '10', '12', '16', '24'] %}<option value="{{ mh }}" selected>{{ mh }} Stunden</option>{% endif %}
+      </select>
+      <small class="muted">Reicht die Zeit nicht für alle Webordner, kommen die übrigen beim nächsten Vollscan zuerst dran. Der
+        gesamte Vollscan bleibt dabei unter seinem Zeitlimit.</small></label>
     <h3>Sicherungen</h3>
     <label>Sicherungsordner
       <input name="BACKUP_DIR" value="{{ conf.get('BACKUP_DIR') or '/root/ubusec' }}" placeholder="/root/ubusec">

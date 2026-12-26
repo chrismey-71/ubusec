@@ -58,6 +58,8 @@ SETTING_RX = {
     "CLAM_PARALLEL": r"([0-9]|1[0-6])",
     "CLAM_ENGINE": r"auto|clamscan",
     "CLAM_QUICK_CHANGED": r"[01]",
+    "MALDET_SKIP_MEDIA": r"[01]",
+    "MALDET_MAX_HOURS": r"([1-9]|1[0-9]|2[0-4])",
     "UPDATE_CHECK": r"[01]",
     "CLAM_EXCLUDE_DB": r"[01]", "CLAM_EXCLUDE_BACKUPS": r"[01]", "CLAM_EXCLUDE_LOGS": r"[01]",
     "CLAM_EXCLUDE_MAIL": r"[01]", "CLAM_EXCLUDE_NEXTCLOUD": r"[01]",
@@ -65,7 +67,7 @@ SETTING_RX = {
     "BACKUP_DIR": r"(?!.*/\.\.?(/|$))(?!(/proc|/sys|/dev|/run|/tmp|/var/tmp|/boot|/bin|/sbin|/lib|/lib64|/usr|/etc|/snap|/var/lib|/var/log|/var/www)(/|$))"
                   r"(?!.*/(public_html|www|htdocs|httpdocs|domains)(/|$))/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+",
 }
-CHECKBOX_KEYS = {"UPDATE_CHECK", "CLAM_QUICK_CHANGED", "NOTIFY_ONLY_NEW", "SITES_TESTSSL", "CLAM_EXCLUDE_DB", "CLAM_EXCLUDE_BACKUPS", "CLAM_EXCLUDE_LOGS",
+CHECKBOX_KEYS = {"UPDATE_CHECK", "CLAM_QUICK_CHANGED", "MALDET_SKIP_MEDIA", "NOTIFY_ONLY_NEW", "SITES_TESTSSL", "CLAM_EXCLUDE_DB", "CLAM_EXCLUDE_BACKUPS", "CLAM_EXCLUDE_LOGS",
                  "CLAM_EXCLUDE_MAIL", "CLAM_EXCLUDE_NEXTCLOUD"}
 PATH_KEYS = {"CLAM_PATHS_QUICK", "WEB_PATHS", "SITES_EXCLUDE", "SITES_EXTRA", "CLAM_EXCLUDE_CUSTOM", "BACKUP_DIR"}
 SETTING_LABEL = {
@@ -73,6 +75,7 @@ SETTING_LABEL = {
     "CLAM_PATHS_QUICK": "Ordner für den Virenscan", "WEB_PATHS": "Webverzeichnisse",
     "SITES_EXCLUDE": "Ausgeschlossene Domains", "SITES_EXTRA": "Zusätzliche Domains", "WPSCAN_API_TOKEN": "WPScan-Token",
     "CLAM_PARALLEL": "Parallele Prüfungen", "CLAM_ENGINE": "Virenscanner", "CLAM_EXCLUDE_CUSTOM": "Weitere ausgenommene Ordner",
+    "MALDET_MAX_HOURS": "Höchstdauer von Linux Malware Detect (1–24 Stunden)",
     "BACKUP_DIR": "Sicherungsordner (z. B. /root/ubusec; nicht in System- oder Webordnern)",
 }
 
@@ -2269,7 +2272,8 @@ def create_app():
     def save_scan():
         keys = ["KEEP_DAYS", "CLAM_PATHS_QUICK", "CLAM_MAX_FILESIZE", "WEB_PATHS", "SITES_EXCLUDE", "SITES_EXTRA", "SITES_TESTSSL",
                 "CLAM_ENGINE", "CLAM_PARALLEL", "CLAM_QUICK_CHANGED", "CLAM_EXCLUDE_DB", "CLAM_EXCLUDE_BACKUPS", "CLAM_EXCLUDE_LOGS", "CLAM_EXCLUDE_MAIL",
-                "CLAM_EXCLUDE_NEXTCLOUD", "CLAM_EXCLUDE_CUSTOM", "UPDATE_CHECK", "BACKUP_DIR"]
+                "CLAM_EXCLUDE_NEXTCLOUD", "CLAM_EXCLUDE_CUSTOM", "UPDATE_CHECK", "BACKUP_DIR",
+                "MALDET_SKIP_MEDIA", "MALDET_MAX_HOURS"]
         tok = request.form.get("WPSCAN_API_TOKEN", "").strip()
         if tok or request.form.get("token_remove"):
             keys.append("WPSCAN_API_TOKEN")
