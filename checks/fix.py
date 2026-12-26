@@ -8,6 +8,7 @@ Schutz vor dem Aussperren):
   wp-fileedit    define('DISALLOW_FILE_EDIT', true); in wp-config.php ergänzen
   wp-uploads     PHP-Ausführung im Upload-Ordner per .htaccess sperren
   wp-xmlrpc      xmlrpc.php per .htaccess sperren (ganz oben, außerhalb der Blöcke von WordPress/Wordfence)
+  wp-cron        wp-cron über einen Cronjob des Website-Benutzers (alle 5 Minuten) statt bei Seitenaufrufen
   svc-rpcbind    rpcbind abschalten (nur wenn kein NFS genutzt wird)
 Vor jeder Änderung wird gesichert. Bei Website-Änderungen wird die Startseite vorher und nachher abgerufen;
 liefert sie danach einen Serverfehler, nimmt fix.py die Änderung sofort selbst zurück.
@@ -15,6 +16,7 @@ liefert sie danach einen Serverfehler, nimmt fix.py die Änderung sofort selbst 
 import glob
 import json
 import os
+import pwd
 import re
 import shutil
 import socket
@@ -34,6 +36,7 @@ ARCHIVE_BLOCK = ('# ubusec: mitgelieferte Archive nicht über das Web ausliefern
 XMLRPC_BLOCK = ('# ubusec: XML-RPC sperren (Passwort-Raten); vor den Blöcken von WordPress/Wordfence\n'
                 '<Files xmlrpc.php>\n  Require all denied\n</Files>\n\n')
 FILEEDIT_LINE = "define('DISALLOW_FILE_EDIT', true); // ubusec: Datei-Editor im Backend abgeschaltet\n"
+WPCRON_LINE = "define('DISABLE_WP_CRON', true); // ubusec: wp-cron läuft über einen Cronjob (crontab -u <benutzer> -l)\n"
 
 
 class Refuse(Exception):
@@ -109,6 +112,13 @@ def restore(changes):
         if "moved" in c:
             if not os.path.exists(c["moved"]):
                 shutil.move(c["to"], c["moved"])
+            continue
+        if "crontab_user" in c:
+            u = c["crontab_user"]
+            if c.get("crontab_old") is None:
+                run(["crontab", "-u", u, "-r"], 20)
+            else:
+                subprocess.run(["crontab", "-u", u, "-"], input=c["crontab_old"], text=True, capture_output=True, timeout=20)
             continue
         if "postconf" in c:
             run(["postconf", "-e"] + ["%s = %s" % (k, v) for k, v in c["postconf"].items()], 20)
@@ -234,6 +244,77 @@ def do_wp_xmlrpc(target, fdir, changes):
     write_like(ht, XMLRPC_BLOCK + txt, ref_dir_owner=root)
     return "%s: Sperre ganz oben eingefügt (vor den Blöcken von WordPress und Wordfence)" % ht, \
         ["+ " + l for l in XMLRPC_BLOCK.strip().splitlines()]
+
+
+def php_cli_for(user):
+    for conf in sorted(glob.glob("/etc/php/*/fpm/pool.d/*.conf"), reverse=True):
+        if re.search(r"(?m)^\s*user\s*=\s*%s\s*$" % re.escape(user), read(conf)):
+            v = conf.split("/")[3]
+            if os.path.exists("/usr/bin/php" + v):
+                return "/usr/bin/php" + v
+    return shutil.which("php") or "/usr/bin/php"
+
+
+def wp_insert_define(p, line, fdir, changes):
+    """Eine define-Zeile vor „That's all, stop editing“ (bzw. vor wp-settings.php) einfügen; mit Syntaxprüfung."""
+    lines = read(p).splitlines(keepends=True)
+    idx = next((i for i, l in enumerate(lines) if re.search(r"That's all, stop editing|Das war's, Schluss mit dem Bearbeiten", l, re.I)), None)
+    if idx is None:
+        idx = next((i for i, l in enumerate(lines) if re.search(r"require_once\s*\(?\s*ABSPATH\s*\.\s*['\"]wp-settings\.php", l)), None)
+    if idx is None:
+        raise Refuse("Keine passende Stelle in wp-config.php gefunden – bitte von Hand ergänzen.")
+    backup(fdir, p, changes)
+    lines.insert(idx, line + "\n")
+    write_like(p, "".join(lines))
+    if shutil.which("php") and run(["php", "-l", p], 30)[0] != 0:
+        raise Refuse("PHP meldet nach der Änderung einen Syntaxfehler – zurückgenommen.")
+    return idx + 1
+
+
+def do_wp_cron(target, fdir, changes):
+    """wp-cron auf einen Cronjob umstellen: erst den Cronjob anlegen und einmal testen, dann wp-cron in wp-config.php abschalten."""
+    p = safe_path(target)
+    if os.path.basename(p) != "wp-config.php":
+        raise Refuse("Nur wp-config.php")
+    root = wp_root_of(p)
+    st = os.stat(p)
+    try:
+        user = pwd.getpwuid(st.st_uid).pw_name
+    except KeyError:
+        raise Refuse("Besitzer von wp-config.php unbekannt")
+    if st.st_uid == 0:
+        raise Refuse("wp-config.php gehört root – der Cronjob soll als Website-Benutzer laufen. Bitte erst den Besitzer korrigieren.")
+    txt = read(p)
+    if re.search(r"define\(\s*['\"]DISABLE_WP_CRON['\"]\s*,\s*(false|0)", txt, re.I):
+        raise Refuse("DISABLE_WP_CRON ist in wp-config.php ausdrücklich auf false gesetzt – bitte von Hand entscheiden.")
+    php = php_cli_for(user)
+    wp = shutil.which("wp")
+    cmd = ("%s %s cron event run --due-now --quiet --path=%s" % (php, wp, root)) if wp else ("cd %s && %s -q wp-cron.php" % (root, php))
+    rc, old = run(["crontab", "-u", user, "-l"], 20)
+    old = old + "\n" if rc == 0 and old and not old.endswith("\n") else (old if rc == 0 else None)
+    if old and (root in old) and re.search(r"wp-cron\.php|cron\s+event\s+run", old):
+        jobs_ok = True
+    else:
+        jobs_ok = False
+    lines_out = []
+    if not jobs_ok:
+        # einmal testen, bevor etwas dauerhaft geändert wird
+        trc, tout = run(["runuser", "-u", user, "--", "sh", "-c", cmd], 300)
+        if trc != 0:
+            raise Refuse("Probelauf als %s fehlgeschlagen – nichts geändert: %s" % (user, tout[-300:]))
+        entry = "# ubusec: WordPress-Aufgaben für %s alle 5 Minuten (statt bei Seitenaufrufen)\n*/5 * * * * %s >/dev/null 2>&1\n" % (root, cmd)
+        changes.append({"crontab_user": user, "crontab_old": old})
+        r = subprocess.run(["crontab", "-u", user, "-"], input=(old or "") + entry, text=True, capture_output=True, timeout=20)
+        if r.returncode != 0:
+            raise Refuse("crontab konnte nicht geschrieben werden: %s" % (r.stderr or r.stdout).strip())
+        lines_out += ["+ crontab -u %s: */5 * * * * %s" % (user, cmd)]
+    if not re.search(r"define\(\s*['\"]DISABLE_WP_CRON['\"]\s*,\s*(true|1)", txt, re.I):
+        n = wp_insert_define(p, WPCRON_LINE.strip(), fdir, changes)
+        lines_out += ["+ %s (Zeile %d): %s" % (p, n, WPCRON_LINE.strip())]
+    if not lines_out:
+        return "wp-cron ist bereits auf einen Cronjob umgestellt – nichts zu tun.", []
+    return ("wp-cron läuft jetzt alle 5 Minuten als %s über die Kommandozeile (Probelauf erfolgreich) statt bei "
+            "Seitenaufrufen." % user), lines_out
 
 
 def do_svc_rpcbind(target, fdir, changes):
@@ -499,8 +580,8 @@ ACTIONS = {"wp-chmod": do_wp_chmod, "sticky": do_sticky, "wp-fileedit": do_wp_fi
            "wp-xmlrpc": do_wp_xmlrpc, "svc-rpcbind": do_svc_rpcbind, "sysctl": do_sysctl, "ssh-safe": do_ssh_safe,
            "ssh-root-keyonly": do_ssh_root_keyonly,
            "postfix-banner": do_postfix_banner, "postfix-greylist": do_postfix_greylist, "bind-version": do_bind_version, "php-ini": do_php_ini,
-           "quarantine": do_quarantine}
-WEB_ACTIONS = {"wp-fileedit", "wp-uploads", "wp-archive-block", "wp-xmlrpc", "wp-chmod", "php-ini", "quarantine"}
+           "quarantine": do_quarantine, "wp-cron": do_wp_cron}
+WEB_ACTIONS = {"wp-fileedit", "wp-uploads", "wp-archive-block", "wp-xmlrpc", "wp-chmod", "php-ini", "quarantine", "wp-cron"}
 
 
 def save(out, doc):

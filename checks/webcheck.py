@@ -964,6 +964,38 @@ def wpscan_vulns(slug, version):
     return out
 
 
+def php_cli_for(user):
+    """PHP-Kommandozeile in der Version, die PHP-FPM für diesen Benutzer nutzt (Virtualmin: je Domain eigene Version)."""
+    for conf in sorted(glob.glob("/etc/php/*/fpm/pool.d/*.conf"), reverse=True):
+        if re.search(r"(?m)^\s*user\s*=\s*%s\s*$" % re.escape(user), read(conf, 200000)):
+            v = conf.split("/")[3]
+            if os.path.exists("/usr/bin/php" + v):
+                return "/usr/bin/php" + v
+    return shutil_which("php") or "php"
+
+
+def wp_cron_cmd(path, user):
+    """Befehl, der die fälligen WordPress-Aufgaben einmal ausführt – mit wp-cli, sonst über wp-cron.php."""
+    wp = shutil_which("wp")
+    php = php_cli_for(user)
+    if wp:
+        return "%s %s cron event run --due-now --quiet --path=%s" % (php, wp, path)
+    return "cd %s && %s -q wp-cron.php" % (path, php)
+
+
+def wp_cron_jobs(path, domain=None):
+    """Cron-Zeilen (Benutzer-Crontabs, /etc/cron.d, /etc/crontab), die wp-cron dieser Installation aufrufen."""
+    hits = []
+    for f in glob.glob("/var/spool/cron/crontabs/*") + glob.glob("/etc/cron.d/*") + ["/etc/crontab"]:
+        for line in read(f, 200000).splitlines():
+            l = line.strip()
+            if not l or l.startswith("#") or not re.search(r"wp-cron\.php|cron\s+event\s+run", l):
+                continue
+            if path.rstrip("/") in l or (domain and domain in l):
+                hits.append("%s: %s" % (f, l[:160]))
+    return hits
+
+
 WP_SALT_KEYS = ("AUTH_KEY", "SECURE_AUTH_KEY", "LOGGED_IN_KEY", "NONCE_KEY",
                 "AUTH_SALT", "SECURE_AUTH_SALT", "LOGGED_IN_SALT", "NONCE_SALT")
 
@@ -1047,6 +1079,19 @@ def check_wordpress(path, vh):
         agg("NIEDRIG", "WordPress: PHP-Ausführung im Cache-Ordner nicht gesperrt",
             "Befehl: printf '<FilesMatch \"\\\\.(php|phtml|php[0-9])$\">\\n  Require all denied\\n</FilesMatch>\\n' | sudo -u %s tee -a %s/.htaccess"
             % (owner, cache))
+    # wp-cron: läuft sonst nur, wenn jemand die Website aufruft – geplante Aufgaben (Mails, Updates, Beiträge) verspäten sich
+    if c and owner != "<benutzer>":
+        cron_off = re.search(r"define\(\s*['\"]DISABLE_WP_CRON['\"]\s*,\s*(true|1|['\"]true['\"])", c, re.I)
+        jobs = wp_cron_jobs(path, site[0] if site else None)
+        line = "*/5 * * * * %s >/dev/null 2>&1" % wp_cron_cmd(path, owner)
+        if cron_off and not jobs:
+            agg("MITTEL", "WordPress: wp-cron abgeschaltet, aber kein Cronjob – geplante Aufgaben laufen nicht", label)
+            agg("MITTEL", "WordPress: wp-cron abgeschaltet, aber kein Cronjob – geplante Aufgaben laufen nicht",
+                "%s: in %s – Cronjob für %s: %s" % (label, cfg, owner, line))
+        elif not cron_off:
+            agg("INFO", "WordPress: wp-cron läuft nur bei Seitenaufrufen (unzuverlässig bei wenig Besuchern)", label)
+            agg("INFO", "WordPress: wp-cron läuft nur bei Seitenaufrufen (unzuverlässig bei wenig Besuchern)",
+                "%s: in %s – Cronjob für %s: %s" % (label, cfg, owner, line))
     # Administrator mit dem Standardnamen „admin“: erstes Ziel beim Passwort-Raten
     if wpcli and owner != "<benutzer>":
         rc, out, _ = run(["wp", "user", "list", "--role=administrator", "--field=user_login", "--skip-plugins", "--skip-themes",

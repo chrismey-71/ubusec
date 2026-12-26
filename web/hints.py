@@ -781,6 +781,28 @@ _H = [
                "Bei WordPress in einem Unterordner RewriteBase anpassen (z. B. /wordpress/). Nicht bei Multisite verwenden.",
                "Prüfen: curl -sI https://DOMAIN/wp-includes/version.php | head -1 – erwartet: 403; danach Website und Backend testen."],
         effort="10 Min")),
+    (r"^apps\|WordPress: wp-cron läuft nur bei Seitenaufrufen", dict(
+        why="WordPress erledigt geplante Aufgaben (Mails, geplante Beiträge, Updates, Shop-Benachrichtigungen) über wp-cron. "
+            "Standardmäßig wird das nur bei einem Seitenaufruf angestoßen: Bei wenig Besuchern verspäten sich die Aufgaben "
+            "um Stunden, bei vielen kostet jeder Aufruf zusätzliche Last. Ein echter Cronjob läuft pünktlich alle 5 Minuten.",
+        steps=["Am einfachsten: Knopf „wp-cron über einen Cronjob ausführen“ unten. ubusec legt den Cronjob an, testet ihn "
+               "einmal und schaltet erst danach wp-cron in wp-config.php ab.",
+               "Von Hand – 1. Cronjob für den Website-Benutzer anlegen (Zeile steht in den Details): sudo crontab -u <benutzer> -e",
+               "2. Erst wenn der Cronjob läuft, in wp-config.php vor „That's all, stop editing“ einfügen:",
+               "$ define('DISABLE_WP_CRON', true);",
+               "Prüfen: sudo -u <benutzer> wp cron event list --path=<pfad> – „next_run“ darf nicht weit in der Vergangenheit liegen.",
+               "Optional danach: wp-cron.php von außen sperren – in der .htaccess oberhalb von „# BEGIN WordPress“: "
+               "<Files wp-cron.php> Require local </Files>",
+               "Nie nur Schritt 2 ohne Schritt 1: dann laufen gar keine geplanten Aufgaben mehr."],
+        effort="5 Min")),
+    (r"^apps\|WordPress: wp-cron abgeschaltet, aber kein Cronjob", dict(
+        why="In wp-config.php ist DISABLE_WP_CRON gesetzt, aber kein Cronjob ruft wp-cron auf. Dann laufen keine geplanten "
+            "Aufgaben: keine Mails aus Shop oder Formularen, keine geplanten Beiträge, keine automatischen Updates.",
+        steps=["Am einfachsten: Knopf „wp-cron über einen Cronjob ausführen“ unten – legt den Cronjob an und testet ihn.",
+               "Von Hand: sudo crontab -u <benutzer> -e und die Zeile aus den Details eintragen.",
+               "Oder die Zeile define('DISABLE_WP_CRON', true); aus wp-config.php entfernen – dann läuft wp-cron wieder bei Seitenaufrufen.",
+               "Prüfen: sudo -u <benutzer> wp cron event list --path=<pfad>"],
+        effort="5 Min")),
     (r"^apps\|WordPress: Administrator mit dem Standardnamen", dict(
         why="„admin“ ist der erste Name, den Angreifer beim Passwort-Raten probieren. Den Anmeldenamen kann WordPress "
             "nicht ändern – man legt ein neues Konto an und überträgt die Inhalte.",

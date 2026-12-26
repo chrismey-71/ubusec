@@ -13,6 +13,12 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
     /wp-json); Hinweis mit der Sperrregel.
   - Administrator mit dem Standardnamen „admin“ (niedrig, über wp-cli); Hinweis zum Umzug auf ein neues Konto mit
     `wp user delete --reassign`.
+  - wp-cron: Läuft es nur bei Seitenaufrufen, erscheint ein Hinweis; ist `DISABLE_WP_CRON` gesetzt, aber kein
+    Cronjob vorhanden, eine Warnung (mittel) – dann laufen keine geplanten Aufgaben (Mails, Beiträge, Updates).
+- **Neu auf Knopfdruck: „wp-cron über einen Cronjob ausführen“.** ubusec legt für den Website-Benutzer einen Cronjob
+  an (alle 5 Minuten, mit der PHP-Version der Domain; mit wp-cli `wp cron event run --due-now`, sonst `wp-cron.php`),
+  führt ihn einmal zur Probe aus und ergänzt erst danach `define('DISABLE_WP_CRON', true);` in wp-config.php.
+  Schlägt der Probelauf fehl, bleibt alles unverändert. „Rückgängig machen“ stellt Crontab und wp-config.php wieder her.
 
 - **Kein Einbruchsalarm mehr nach Updates von Nextcloud-Apps mit eigenem Programm (z. B. notify_push).** Das Update
   ersetzt die Programmdatei, der laufende Prozess zeigt dann auf die alte, gelöschte Version – bisher „Prozesse laufen

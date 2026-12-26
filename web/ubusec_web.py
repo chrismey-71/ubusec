@@ -321,6 +321,11 @@ FIX_TEXT = {
     "wp-xmlrpc": ("xmlrpc.php sperren",
                   "Setzt ganz oben in {t}/.htaccess – vor den Blöcken von WordPress und Wordfence – eine Sperre für "
                   "xmlrpc.php. Nicht verwenden, wenn du die WordPress-App oder Jetpack nutzt."),
+    "wp-cron": ("wp-cron über einen Cronjob ausführen",
+                "Legt für den Besitzer von {t} einen Cronjob an, der alle 5 Minuten die fälligen WordPress-Aufgaben "
+                "ausführt, und testet ihn einmal. Nur wenn das klappt, ergänzt ubusec in {t} "
+                "define('DISABLE_WP_CRON', true); – WordPress prüft dann nicht mehr bei jedem Seitenaufruf. "
+                "„Rückgängig machen“ stellt Crontab und wp-config.php wieder her."),
     "sysctl": ("Kernel-Parameter härten",
                "Schreibt die empfohlenen Werte nach /etc/sysctl.d/99-ubusec.conf und setzt sie sofort. IP-Weiterleitung "
                "(für Docker/VPN) bleibt unberührt."),
@@ -386,6 +391,9 @@ def fix_specs(f, report):
         m = re.search(r"tee -a (/\S+/wp-content/uploads)/\.htaccess$", d)
         if m and "Upload-Ordner" in msg:
             add("wp-uploads", m.group(1))
+        m = re.match(r"^([A-Za-z0-9.-]+)(?:/\S*)?: in (/\S+/wp-config\.php) – Cronjob für ", d)
+        if m and "wp-cron" in msg:
+            add("wp-cron", m.group(2), m.group(1))
         m = re.match(r"^([A-Za-z0-9.-]+)(?:/\S*)?: in (/\S+)/\.htaccess oberhalb", d)
         if m and "xmlrpc" in msg:
             add("wp-xmlrpc", m.group(2), m.group(1))
