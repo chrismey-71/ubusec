@@ -2,7 +2,17 @@
 
 Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINOR.PATCH.
 
-## 1.6.7 – 2026-12-15
+## 1.6.7 – 2026-12-26
+
+- **Neue WordPress-Prüfungen** (angelehnt an die Härtungsmaßnahmen, die Plesk anbietet):
+  - Sicherheitsschlüssel in wp-config.php fehlen, sind die Platzhalter „put your unique phrase here“ oder zu kurz
+    (mittel); Hinweis mit `wp config shuffle-salts`.
+  - PHP-Dateien in wp-includes direkt aufrufbar (niedrig); Hinweis mit den .htaccess-Regeln aus der WordPress-Härtungsanleitung.
+  - PHP-Ausführung im Cache-Ordner `wp-content/cache` nicht gesperrt (niedrig), wie beim Upload-Ordner mit Befehl.
+  - Autorenscan: `/?author=1` leitet auf `/author/<anmeldename>/` weiter (niedrig, zusammen mit der Benutzerliste über
+    /wp-json); Hinweis mit der Sperrregel.
+  - Administrator mit dem Standardnamen „admin“ (niedrig, über wp-cli); Hinweis zum Umzug auf ein neues Konto mit
+    `wp user delete --reassign`.
 
 - **Kein Einbruchsalarm mehr nach Updates von Nextcloud-Apps mit eigenem Programm (z. B. notify_push).** Das Update
   ersetzt die Programmdatei, der laufende Prozess zeigt dann auf die alte, gelöschte Version – bisher „Prozesse laufen

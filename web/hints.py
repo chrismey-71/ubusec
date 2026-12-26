@@ -751,9 +751,45 @@ _H = [
         steps=["In der .htaccess der Website: <Files xmlrpc.php> Require all denied </Files>",
                "Oder ein Sicherheits-Plugin nutzen, das XML-RPC abschaltet."], effort="5 Min")),
     (r"^apps\|WordPress: Benutzernamen öffentlich", dict(
-        why="Mit bekannten Benutzernamen muss ein Angreifer nur noch das Passwort raten.",
+        why="Mit bekannten Benutzernamen muss ein Angreifer nur noch das Passwort raten. WordPress verrät sie über die "
+            "REST-Schnittstelle (/wp-json/wp/v2/users) und über die Autorenseiten (/?author=1 leitet auf /author/<name>/ weiter).",
         steps=["Starke Passwörter und Zwei-Faktor-Anmeldung für alle Admins (z. B. Plugin „Two Factor“).",
-               "REST-Endpunkt für Gäste sperren, z. B. mit einem Sicherheits-Plugin."], effort="15 Min")),
+               "Autorenscan sperren – in der .htaccess der Website oberhalb von „# BEGIN WordPress“:",
+               "$ RewriteEngine On\nRewriteCond %{QUERY_STRING} (^|&)author=\\d+ [NC]\nRewriteRule ^ - [F,L]",
+               "REST-Endpunkt für Gäste sperren, z. B. mit einem Sicherheits-Plugin.",
+               "Prüfen: curl -sI https://DOMAIN/?author=1 | head -1 – erwartet: 403"], effort="15 Min")),
+    (r"^apps\|WordPress: Sicherheitsschlüssel", dict(
+        why="Die acht Schlüssel in wp-config.php (AUTH_KEY … NONCE_SALT) signieren die Anmelde-Cookies. Fehlen sie oder "
+            "stehen noch die Platzhalter darin, lassen sich Anmeldungen leichter fälschen.",
+        steps=["Neue Schlüssel holen: https://api.wordpress.org/secret-key/1.1/salt/ (jeder Aufruf liefert neue Zufallswerte).",
+               "In wp-config.php die acht define(...)-Zeilen durch die neuen ersetzen. Mit wp-cli geht es in einem Schritt:",
+               "$ sudo -u <benutzer> wp config shuffle-salts --path=<pfad>",
+               "Folge: Alle angemeldeten Benutzer werden einmal abgemeldet – das ist gewollt."], effort="5 Min")),
+    (r"^apps\|WordPress: PHP-Ausführung im Cache-Ordner", dict(
+        why="Cache-Plugins schreiben Dateien nach wp-content/cache. Gelingt es dort, eine PHP-Datei abzulegen, darf sie "
+            "nicht ausführbar sein – wie beim Upload-Ordner.",
+        steps=["Den Befehl aus den Details ausführen (legt wp-content/cache/.htaccess an).",
+               "Danach die Website und ein paar Unterseiten aufrufen – Cache-Plugins liefern dort HTML, CSS und JS, kein PHP."],
+        effort="5 Min")),
+    (r"^apps\|WordPress: PHP-Dateien in wp-includes", dict(
+        why="Die PHP-Dateien in wp-includes sind nur zum Einbinden gedacht. Direkt aufgerufen verraten sie Pfade oder "
+            "laufen ohne die üblichen Prüfungen – Angreifer nutzen das bei bekannten Lücken.",
+        steps=["In der .htaccess der Website oberhalb von „# BEGIN WordPress“ einfügen:",
+               "$ <IfModule mod_rewrite.c>\nRewriteEngine On\nRewriteBase /\nRewriteRule ^wp-admin/includes/ - [F,L]\n"
+               "RewriteRule !^wp-includes/ - [S=3]\nRewriteRule ^wp-includes/[^/]+\\.php$ - [F,L]\n"
+               "RewriteRule ^wp-includes/js/tinymce/langs/.+\\.php - [F,L]\nRewriteRule ^wp-includes/theme-compat/ - [F,L]\n</IfModule>",
+               "Bei WordPress in einem Unterordner RewriteBase anpassen (z. B. /wordpress/). Nicht bei Multisite verwenden.",
+               "Prüfen: curl -sI https://DOMAIN/wp-includes/version.php | head -1 – erwartet: 403; danach Website und Backend testen."],
+        effort="10 Min")),
+    (r"^apps\|WordPress: Administrator mit dem Standardnamen", dict(
+        why="„admin“ ist der erste Name, den Angreifer beim Passwort-Raten probieren. Den Anmeldenamen kann WordPress "
+            "nicht ändern – man legt ein neues Konto an und überträgt die Inhalte.",
+        steps=["$ sudo -u <benutzer> wp user create <neuer-name> <e-mail> --role=administrator --path=<pfad>",
+               "Mit dem neuen Konto anmelden und prüfen, dass alles geht.",
+               "Nummer des neuen Kontos: sudo -u <benutzer> wp user get <neuer-name> --field=ID --path=<pfad>",
+               "$ sudo -u <benutzer> wp user delete admin --reassign=<nummer> --path=<pfad>",
+               "--reassign überträgt Beiträge und Seiten auf das neue Konto, damit nichts verloren geht."],
+        effort="10 Min")),
     (r"^apps\|Nextcloud: Built-in CODE Server mit aktiv ausgenutzter", dict(
         why="Über proxy.php des Built-in CODE Servers lassen sich ohne Anmeldung Befehle auf dem Server ausführen. "
             "Angreifer legen damit eine Hintertür (PHP-Datei) im App-Ordner an und suchen danach Passwörter und Schlüssel.",

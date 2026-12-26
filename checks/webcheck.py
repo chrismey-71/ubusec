@@ -964,6 +964,10 @@ def wpscan_vulns(slug, version):
     return out
 
 
+WP_SALT_KEYS = ("AUTH_KEY", "SECURE_AUTH_KEY", "LOGGED_IN_KEY", "NONCE_KEY",
+                "AUTH_SALT", "SECURE_AUTH_SALT", "LOGGED_IN_SALT", "NONCE_SALT")
+
+
 def check_wordpress(path, vh):
     site = url_for(path, vh)
     label = site[0] + (site[2] if site[2] != "/" else "") if site else path
@@ -1021,9 +1025,47 @@ def check_wordpress(path, vh):
         agg("NIEDRIG", "WordPress: PHP-Ausführung im Upload-Ordner nicht gesperrt",
             "Befehl: printf '<FilesMatch \"\\\\.(php|phtml|php[0-9])$\">\\n  Require all denied\\n</FilesMatch>\\n' | sudo -u %s tee -a %s/.htaccess"
             % (owner, up))
+    # Sicherheitsschlüssel: signieren die Anmelde-Cookies. Fehlen sie oder stehen noch die Platzhalter darin,
+    # lassen sich Cookies leichter fälschen.
+    if c and not re.search(r"(?i)(require|include)[^;]*salt", c):
+        weak = []
+        for k in WP_SALT_KEYS:
+            m = re.search(r"define\(\s*['\"]%s['\"]\s*,\s*(['\"])(.*?)\1\s*\)" % k, c, re.S)
+            if not m:
+                if not re.search(r"define\(\s*['\"]%s['\"]" % k, c):
+                    weak.append(k + " fehlt")
+            elif "put your unique phrase here" in m.group(2) or len(m.group(2)) < 32:
+                weak.append(k + (" ist der Platzhalter" if "unique phrase" in m.group(2) else " ist zu kurz"))
+        if weak:
+            agg("MITTEL", "WordPress: Sicherheitsschlüssel fehlen oder sind Platzhalter", "%s – %s (%s)" % (
+                label, ", ".join(weak[:3]) + (" …" if len(weak) > 3 else ""), cfg))
+    # Cache-Ordner von Cache-Plugins: dort darf kein PHP ausgeführt werden (gleiche Regel wie für uploads)
+    cache = os.path.join(path, "wp-content", "cache")
+    if os.path.isdir(cache) and not re.search(r"(?i)(php_flag\s+engine\s+off|Require all denied|Deny from all|SetHandler\s+none)",
+                                            read(os.path.join(cache, ".htaccess"))):
+        agg("NIEDRIG", "WordPress: PHP-Ausführung im Cache-Ordner nicht gesperrt", label)
+        agg("NIEDRIG", "WordPress: PHP-Ausführung im Cache-Ordner nicht gesperrt",
+            "Befehl: printf '<FilesMatch \"\\\\.(php|phtml|php[0-9])$\">\\n  Require all denied\\n</FilesMatch>\\n' | sudo -u %s tee -a %s/.htaccess"
+            % (owner, cache))
+    # Administrator mit dem Standardnamen „admin“: erstes Ziel beim Passwort-Raten
+    if wpcli and owner != "<benutzer>":
+        rc, out, _ = run(["wp", "user", "list", "--role=administrator", "--field=user_login", "--skip-plugins", "--skip-themes",
+                          "--path=" + path], timeout=60, user=owner)
+        if rc == 0 and any(u.strip().lower() in ("admin", "administrator") for u in out.splitlines()):
+            agg("NIEDRIG", "WordPress: Administrator mit dem Standardnamen „admin“", label)
     if site:
         dom, ip, rel = site
         base = rel.rstrip("/")
+        # PHP-Dateien in wp-includes sind nur zum Einbinden gedacht; direkt aufgerufen verraten sie Pfade oder laufen ungeschützt
+        w = fetch(dom, ip, base + "/wp-includes/version.php", limit=4096)
+        if w and w.status == 200 and len(w.body.strip()) < 200 and b"<html" not in w.body.lower():
+            agg("NIEDRIG", "WordPress: PHP-Dateien in wp-includes direkt aufrufbar", label)
+        # Autorenscan: /?author=1 leitet auf /author/<anmeldename>/ weiter
+        a1 = fetch(dom, ip, base + "/?author=1", limit=2048)
+        if a1 and a1.status in (301, 302, 307, 308):
+            m = re.search(r"/author/([^/?#]+)", a1.h("location"))
+            if m:
+                agg("NIEDRIG", "WordPress: Benutzernamen öffentlich auslesbar", "%s (über /?author=1 → /author/%s/)" % (label, m.group(1)))
         x = fetch(dom, ip, base + "/xmlrpc.php", "https", "POST",
                   b"<?xml version='1.0'?><methodCall><methodName>system.listMethods</methodName></methodCall>", ctype="text/xml")
         if x and x.status == 200 and b"<methodResponse>" in x.body and b"wp." in x.body:
