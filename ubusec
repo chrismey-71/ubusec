@@ -62,6 +62,7 @@ CLAM_EXCLUDE_LOGS=1          # Protokolle (/var/log, ~/logs)
 CLAM_EXCLUDE_MAIL=0          # Postfächer (Maildir)
 CLAM_EXCLUDE_NEXTCLOUD=0     # Nextcloud-Datenordner (sinnvoll mit der App „Antivirus for files“)
 CLAM_EXCLUDE_CUSTOM=""       # weitere Ordner, mit Leerzeichen getrennt
+BACKUP_DIR=/root/ubusec      # Sicherungen von ubusec (Korrekturen, SSH-Schlüssel, Quarantäne, Beweise) – in den Einstellungen änderbar
 QUICK_ON=1; QUICK_DAYS="Mon,Tue,Wed,Thu,Fri,Sat"; QUICK_TIME="03:17"
 FULL_ON=1;  FULL_DAYS="Sun";                     FULL_TIME="03:17"
 
@@ -204,6 +205,7 @@ ensure_dirs() {
   install -d -m 0770 -o root -g "$g" "$QUEUE_DIR"
   install -d -m 0755 -o root -g root "$CONF_DIR"
   install -d -m 0700 -o root -g root "$STATE_DIR/cache"
+  backup_dirs_prepare
   if id "$WEB_GROUP" >/dev/null 2>&1; then
     install -d -m 0700 -o "$WEB_GROUP" -g "$WEB_GROUP" "$STATE_DIR/web"
     [ -f "$IGNORE_FILE" ] && { chown root:"$g" "$IGNORE_FILE"; chmod 640 "$IGNORE_FILE"; }
@@ -1370,7 +1372,7 @@ backup_dirs() { local p; for p in /backup /backups /var/backups /root/backup /ro
 clam_excludes() {
   local p
   printf '%s\n' /proc /sys /dev /run /snap /var/lib/docker /var/lib/containerd /var/lib/lxcfs /var/lib/clamav \
-    "$LOG_DIR" "$STATE_DIR" /swapfile /swap.img
+    "$LOG_DIR" "$STATE_DIR" "$BACKUP_DIR" /swapfile /swap.img
   # Signaturen und Quarantäne anderer Virenscanner enthalten absichtlich Schadcode-Muster – sonst meldet ClamAV
   # z. B. /usr/local/maldetect/sigs/rfxn.yara als „Html.Downloader…“ (Fehlalarm, kein Befall)
   printf '%s\n' /usr/local/maldetect/sigs /usr/local/maldetect/sigs.old /usr/local/maldetect/quarantine /usr/local/maldetect/tmp \
@@ -2375,7 +2377,7 @@ do_uninstall() {
   rm -rf "$WEB_DIR" /etc/needrestart/conf.d/ubusec.conf
   [ -f /etc/default/maldet ] && sed -i '/^# >>> ubusec/,/^# <<< ubusec/d' /etc/default/maldet
   systemctl daemon-reload
-  echo "ubusec entfernt. Konfiguration ($CONF_DIR), Daten ($STATE_DIR) und Berichte ($LOG_DIR) blieben erhalten."
+  echo "ubusec entfernt. Konfiguration ($CONF_DIR), Daten ($STATE_DIR), Berichte ($LOG_DIR) und Sicherungen ($BACKUP_DIR) blieben erhalten."
 }
 
 # Aufträge der Weboberfläche abarbeiten. Die Dateien liegen in einem für die
@@ -2420,7 +2422,7 @@ aide_excludes() {
   {
     echo "# von ubusec – große oder sich ständig ändernde Datenordner nicht überwachen"
     for d in /var/lib/mysql /var/lib/postgresql /var/lib/docker /var/lib/containerd /var/lib/clamav /var/lib/ubusec \
-             /var/log /var/cache /var/spool /var/tmp /tmp /swapfile /var/lib/php/sessions /var/webmin "$LOG_DIR"; do echo "!$d"; done
+             /var/log /var/cache /var/spool /var/tmp /tmp /swapfile /var/lib/php/sessions /var/webmin "$LOG_DIR" "$BACKUP_DIR"; do echo "!$d"; done
     echo '!/home/[^/]+/(Maildir|homes|tmp|logs|backup|backups)(/|$)'
     echo '!/home/[^/]+/domains/[^/]+/(logs|tmp)(/|$)'
     nextcloud_datadirs | sed 's/^/!/'
@@ -2719,7 +2721,7 @@ print(r.get("html_url", ""))') || die "GitHub nicht erreichbar oder noch keine V
 }
 
 # Einstellungen, die die Weboberfläche ändern darf – jeweils mit strenger Prüfung
-SETTING_KEYS="MAIL_TO NTFY_URL NOTIFY_MIN NOTIFY_ONLY_NEW KEEP_DAYS CLAM_PATHS_QUICK CLAM_MAX_FILESIZE WEB_PATHS SITES_EXCLUDE SITES_EXTRA SITES_TESTSSL WPSCAN_API_TOKEN CLAM_PARALLEL CLAM_EXCLUDE_DB CLAM_EXCLUDE_BACKUPS CLAM_EXCLUDE_LOGS CLAM_EXCLUDE_MAIL CLAM_EXCLUDE_NEXTCLOUD CLAM_EXCLUDE_CUSTOM UPDATE_CHECK CLAM_ENGINE CLAM_QUICK_CHANGED"
+SETTING_KEYS="MAIL_TO NTFY_URL NOTIFY_MIN NOTIFY_ONLY_NEW KEEP_DAYS CLAM_PATHS_QUICK CLAM_MAX_FILESIZE WEB_PATHS SITES_EXCLUDE SITES_EXTRA SITES_TESTSSL WPSCAN_API_TOKEN CLAM_PARALLEL CLAM_EXCLUDE_DB CLAM_EXCLUDE_BACKUPS CLAM_EXCLUDE_LOGS CLAM_EXCLUDE_MAIL CLAM_EXCLUDE_NEXTCLOUD CLAM_EXCLUDE_CUSTOM UPDATE_CHECK CLAM_ENGINE CLAM_QUICK_CHANGED BACKUP_DIR"
 declare -A SETTING_RX=(
   [MAIL_TO]='^([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}(,[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}){0,4})?$'
   [NTFY_URL]='^(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~%-]*){0,6})?$'
@@ -2740,7 +2742,49 @@ declare -A SETTING_RX=(
   [CLAM_EXCLUDE_DB]='^[01]$' [CLAM_EXCLUDE_BACKUPS]='^[01]$' [CLAM_EXCLUDE_LOGS]='^[01]$'
   [CLAM_EXCLUDE_MAIL]='^[01]$' [CLAM_EXCLUDE_NEXTCLOUD]='^[01]$'
   [CLAM_EXCLUDE_CUSTOM]='^(/[A-Za-z0-9._/-]*( /[A-Za-z0-9._/-]*){0,29})?$'
+  [BACKUP_DIR]='^/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$'
 )
+
+# Ordner für Sicherungen: mindestens zwei Ebenen, nicht in System-, Temp- oder Webordnern
+backup_dir_ok() {
+  local d=${1%/}
+  [[ $d =~ ${SETTING_RX[BACKUP_DIR]} && $d != *"/.."* && $d != *"/./"* ]] || return 1
+  case "$d/" in
+    /proc/*|/sys/*|/dev/*|/run/*|/tmp/*|/var/tmp/*|/boot/*|/bin/*|/sbin/*|/lib/*|/lib64/*|/usr/*|/etc/*|/snap/*|/var/lib/*|/var/log/*|/var/www/*) return 1 ;;
+    */public_html/*|*/www/*|*/htdocs/*|*/httpdocs/*|*/domains/*) return 1 ;;
+  esac
+  return 0
+}
+
+# Sicherungsordner anlegen und Sicherungen aus früheren Versionen (/var/lib/ubusec/fixes/<id>, …/ssh-backup) hineinholen
+backup_dirs_prepare() {
+  backup_dir_ok "$BACKUP_DIR" || BACKUP_DIR=/root/ubusec
+  install -d -m 0700 -o root -g root "$BACKUP_DIR" "$BACKUP_DIR/korrekturen" "$BACKUP_DIR/ssh-schluessel" \
+    "$BACKUP_DIR/quarantaene" "$BACKUP_DIR/beweise" 2>/dev/null || return 0
+  local d
+  for d in "$STATE_DIR"/fixes/*/; do
+    [ -d "$d" ] || continue
+    d=${d%/}; [ -e "$BACKUP_DIR/korrekturen/${d##*/}" ] || mv "$d" "$BACKUP_DIR/korrekturen/" 2>/dev/null
+  done
+  if [ -d "$STATE_DIR/ssh-backup" ]; then
+    mv -n "$STATE_DIR"/ssh-backup/* "$BACKUP_DIR/ssh-schluessel/" 2>/dev/null; rmdir "$STATE_DIR/ssh-backup" 2>/dev/null
+  fi
+  return 0
+}
+
+# Beim Wechsel des Ordners alles mitnehmen (alter Ordner bleibt nur stehen, wenn er nicht leer wird)
+backup_dir_move() { # backup_dir_move ALT NEU
+  local old=${1%/} new=${2%/} x
+  [ "$old" != "$new" ] && [ -d "$old" ] || return 0
+  install -d -m 0700 -o root -g root "$new"
+  for x in korrekturen ssh-schluessel quarantaene beweise; do
+    [ -d "$old/$x" ] || continue
+    install -d -m 0700 -o root -g root "$new/$x"
+    cp -a "$old/$x/." "$new/$x/" && rm -rf "${old:?}/$x"
+  done
+  rmdir "$old" 2>/dev/null
+  return 0
+}
 DAYS_RX='^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(,(Mon|Tue|Wed|Thu|Fri|Sat|Sun)){0,6}$'
 TIME_RX='^([01][0-9]|2[0-3]):[0-5][0-9]$'
 
@@ -2842,9 +2886,9 @@ ssh_keys_status() { # ssh_keys_status status|add|del [ARG] → $STATE_DIR/ssh-ke
   local d=$CHECK_DIR out=$STATE_DIR/ssh-keys.json; [ -f "$d/sshkeys.py" ] || d=$SRC_DIR/checks
   [ -f "$d/sshkeys.py" ] || return 0
   if [ "$1" = status ]; then
-    UBUSEC_STATE=$STATE_DIR timeout 2m python3 -I "$d/sshkeys.py" status "$out" >>"$LOG_DIR/fix.log" 2>&1
+    UBUSEC_STATE=$STATE_DIR UBUSEC_BACKUP=$BACKUP_DIR timeout 2m python3 -I "$d/sshkeys.py" status "$out" >>"$LOG_DIR/fix.log" 2>&1
   else
-    UBUSEC_STATE=$STATE_DIR timeout 2m python3 -I "$d/sshkeys.py" "$1" "$2" "$out" >>"$LOG_DIR/fix.log" 2>&1
+    UBUSEC_STATE=$STATE_DIR UBUSEC_BACKUP=$BACKUP_DIR timeout 2m python3 -I "$d/sshkeys.py" "$1" "$2" "$out" >>"$LOG_DIR/fix.log" 2>&1
   fi
   chgrp "$(grp)" "$out" 2>/dev/null; chmod 640 "$out" 2>/dev/null
   return 0
@@ -2906,11 +2950,18 @@ process_queue() { # process_queue req|ctl
           [[ " $SETTING_KEYS " == *" $k "* ]] || { audit "ABGELEHNT $user: unbekannte Einstellung '$k'"; continue 2; }
           v=${REQ[$k]}
           [[ $v =~ ${SETTING_RX[$k]} ]] || { audit "ABGELEHNT $user: ungültiger Wert für $k"; continue 2; }
+          [ "$k" = BACKUP_DIR ] && ! backup_dir_ok "$v" && { audit "ABGELEHNT $user: Sicherungsordner '$v' nicht zulässig"; continue 2; }
         done
+        local old_backup=$BACKUP_DIR
         for k in "${!REQ[@]}"; do
           case $k in action|user) continue ;; esac
           printf -v "$k" '%s' "${REQ[$k]}"; changed+="$k "
         done
+        if [ "${old_backup%/}" != "${BACKUP_DIR%/}" ]; then
+          BACKUP_DIR=${BACKUP_DIR%/}
+          backup_dir_move "$old_backup" "$BACKUP_DIR"; backup_dirs_prepare
+          audit "SICHERUNGSORDNER $user: $old_backup → $BACKUP_DIR"
+        fi
         write_settings
         audit "EINSTELLUNGEN $user: ${changed:-keine Änderung}" ;;
       schedule)
@@ -3010,7 +3061,7 @@ process_queue() { # process_queue req|ctl
         install -d -m 0750 -o root -g "$(grp)" "$fdir"
         audit "KORREKTUR $fo $user: $fk $ft"
         local fdirc=$CHECK_DIR; [ -f "$fdirc/fix.py" ] || fdirc=$SRC_DIR/checks
-        UBUSEC_STATE=$STATE_DIR timeout 5m python3 -I "$fdirc/fix.py" "$fo" "$fk" "$ft" "$fdir/$fid.json" $fd >>"$LOG_DIR/fix.log" 2>&1 \
+        UBUSEC_STATE=$STATE_DIR UBUSEC_BACKUP=$BACKUP_DIR timeout 5m python3 -I "$fdirc/fix.py" "$fo" "$fk" "$ft" "$fdir/$fid.json" $fd >>"$LOG_DIR/fix.log" 2>&1 \
           || printf '{"kind":"%s","time":%s,"status":"failed","message":"Die Korrektur ist fehlgeschlagen (siehe %s).","lines":[]}\n' \
                "$fk" "$(date +%s)" "$LOG_DIR/fix.log" >"$fdir/$fid.json"
         chgrp "$(grp)" "$fdir/$fid.json" 2>/dev/null; chmod 640 "$fdir/$fid.json" 2>/dev/null ;;

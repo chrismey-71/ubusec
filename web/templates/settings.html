@@ -230,6 +230,13 @@
         <li>Danach hier „Nextcloud-Datenordner“ ankreuzen.</li>
       </ol>
     </details>
+    <h3>Sicherungen</h3>
+    <label>Sicherungsordner
+      <input name="BACKUP_DIR" value="{{ conf.get('BACKUP_DIR') or '/root/ubusec' }}" placeholder="/root/ubusec">
+      <small class="muted">Hier legt ubusec alles ab, was es vor einer Änderung sichert: <code>korrekturen/</code> (Korrekturen auf
+        Knopfdruck, für „Rückgängig machen“), <code>ssh-schluessel/</code> (frühere authorized_keys), <code>quarantaene/</code> und
+        <code>beweise/</code> (für die Befehle in den Hinweisen). Nur für root lesbar, vom Virenscan und von AIDE ausgenommen.
+        Beim Ändern zieht ubusec den Inhalt in den neuen Ordner um. Nicht erlaubt: System-, Temp- und Webordner.</small></label>
     <h3>Updates</h3>
     <label class="check"><input type="checkbox" name="UPDATE_CHECK" {% if conf.get('UPDATE_CHECK', '1') == '1' %}checked{% endif %}>
       <span>Bei GitHub nach neuen ubusec-Versionen suchen<br><small class="muted">Höchstens alle sechs Stunden eine Anfrage an api.github.com, ohne Daten über deinen Server. Eingespielt wird nichts automatisch.</small></span></label>

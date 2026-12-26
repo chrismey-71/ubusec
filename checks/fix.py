@@ -41,7 +41,10 @@ import subprocess
 import sys
 import time
 
-BASE = os.path.join(os.environ.get("UBUSEC_STATE", "/var/lib/ubusec"), "fixes")
+# Sicherungen liegen im Sicherungsordner von ubusec (Einstellungen, Standard /root/ubusec), nicht mehr im Statusordner
+BACKUP = os.environ.get("UBUSEC_BACKUP") or "/root/ubusec"
+BASE = os.path.join(BACKUP, "korrekturen")
+LEGACY_BASE = os.path.join(os.environ.get("UBUSEC_STATE", "/var/lib/ubusec"), "fixes")
 DOMAIN_RX = re.compile(r"^[A-Za-z0-9.-]{3,253}$")
 ROOTS = ("/home/", "/var/www/", "/srv/")
 
@@ -1074,6 +1077,9 @@ def main():
         sys.exit(2)
     fid = os.path.basename(out)[:-5]
     fdir = os.path.join(BASE, fid)
+    if op == "undo" and not os.path.isdir(fdir) and os.path.isfile(os.path.join(LEGACY_BASE, fid, "meta.json")):
+        fdir = os.path.join(LEGACY_BASE, fid)          # Sicherung aus einer Version vor dem Sicherungsordner
+    os.makedirs(BASE, mode=0o700, exist_ok=True)
     os.makedirs(fdir, mode=0o700, exist_ok=True)
     meta_p = os.path.join(fdir, "meta.json")
 

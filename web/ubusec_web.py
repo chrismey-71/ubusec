@@ -62,15 +62,18 @@ SETTING_RX = {
     "CLAM_EXCLUDE_DB": r"[01]", "CLAM_EXCLUDE_BACKUPS": r"[01]", "CLAM_EXCLUDE_LOGS": r"[01]",
     "CLAM_EXCLUDE_MAIL": r"[01]", "CLAM_EXCLUDE_NEXTCLOUD": r"[01]",
     "CLAM_EXCLUDE_CUSTOM": r"(/[A-Za-z0-9._/-]*( /[A-Za-z0-9._/-]*){0,29})?",
+    "BACKUP_DIR": r"(?!.*/\.\.?(/|$))(?!(/proc|/sys|/dev|/run|/tmp|/var/tmp|/boot|/bin|/sbin|/lib|/lib64|/usr|/etc|/snap|/var/lib|/var/log|/var/www)(/|$))"
+                  r"(?!.*/(public_html|www|htdocs|httpdocs|domains)(/|$))/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+",
 }
 CHECKBOX_KEYS = {"UPDATE_CHECK", "CLAM_QUICK_CHANGED", "NOTIFY_ONLY_NEW", "SITES_TESTSSL", "CLAM_EXCLUDE_DB", "CLAM_EXCLUDE_BACKUPS", "CLAM_EXCLUDE_LOGS",
                  "CLAM_EXCLUDE_MAIL", "CLAM_EXCLUDE_NEXTCLOUD"}
-PATH_KEYS = {"CLAM_PATHS_QUICK", "WEB_PATHS", "SITES_EXCLUDE", "SITES_EXTRA", "CLAM_EXCLUDE_CUSTOM"}
+PATH_KEYS = {"CLAM_PATHS_QUICK", "WEB_PATHS", "SITES_EXCLUDE", "SITES_EXTRA", "CLAM_EXCLUDE_CUSTOM", "BACKUP_DIR"}
 SETTING_LABEL = {
     "MAIL_TO": "E-Mail-Adresse", "NTFY_URL": "ntfy-Adresse", "KEEP_DAYS": "Aufbewahrung",
     "CLAM_PATHS_QUICK": "Ordner für den Virenscan", "WEB_PATHS": "Webverzeichnisse",
     "SITES_EXCLUDE": "Ausgeschlossene Domains", "SITES_EXTRA": "Zusätzliche Domains", "WPSCAN_API_TOKEN": "WPScan-Token",
     "CLAM_PARALLEL": "Parallele Prüfungen", "CLAM_ENGINE": "Virenscanner", "CLAM_EXCLUDE_CUSTOM": "Weitere ausgenommene Ordner",
+    "BACKUP_DIR": "Sicherungsordner (z. B. /root/ubusec; nicht in System- oder Webordnern)",
 }
 
 MODULES = [
@@ -114,6 +117,32 @@ USERNAME = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 # =============================================================================
 #  Konfiguration
 # =============================================================================
+def backup_dir_setting():
+    """Sicherungsordner aus settings.conf (für die Befehle in den Hinweisen)."""
+    try:
+        for line in open(os.path.join(CONF_DIR, "settings.conf"), encoding="utf-8"):
+            if line.startswith("BACKUP_DIR="):
+                v = line.split("=", 1)[1].strip().strip('"\'')
+                if re.fullmatch(SETTING_RX["BACKUP_DIR"], v):
+                    return v
+    except OSError:
+        pass
+    return "/root/ubusec"
+
+
+def hint_with_backup_dir(h):
+    d = backup_dir_setting()
+    if d == "/root/ubusec" or not h:
+        return h
+    h = dict(h)
+    for k in ("why", "steps"):
+        if isinstance(h.get(k), str):
+            h[k] = h[k].replace("/root/ubusec", d)
+        elif isinstance(h.get(k), list):
+            h[k] = [x.replace("/root/ubusec", d) if isinstance(x, str) else x for x in h[k]]
+    return h
+
+
 def read_conf():
     conf = {"BIND": "127.0.0.1", "PORT": "8765", "SECURE_COOKIES": "0",
             "TRUST_PROXY": "0", "SESSION_MINUTES": "30"}
@@ -223,7 +252,7 @@ def load_report(path):
         return None
     for i, fd in enumerate(doc.get("findings", [])):
         fd["idx"] = i
-        fd["hint"] = hint_for(fd["module"], fd["message"], fd.get("details", []))
+        fd["hint"] = hint_with_backup_dir(hint_for(fd["module"], fd["message"], fd.get("details", [])))
         fd["verify"] = verify_spec(fd)
     for fd in doc.get("findings", []):
         fd["fixes"] = fix_specs(fd, doc)
@@ -2152,7 +2181,7 @@ def create_app():
     def save_scan():
         keys = ["KEEP_DAYS", "CLAM_PATHS_QUICK", "CLAM_MAX_FILESIZE", "WEB_PATHS", "SITES_EXCLUDE", "SITES_EXTRA", "SITES_TESTSSL",
                 "CLAM_ENGINE", "CLAM_PARALLEL", "CLAM_QUICK_CHANGED", "CLAM_EXCLUDE_DB", "CLAM_EXCLUDE_BACKUPS", "CLAM_EXCLUDE_LOGS", "CLAM_EXCLUDE_MAIL",
-                "CLAM_EXCLUDE_NEXTCLOUD", "CLAM_EXCLUDE_CUSTOM", "UPDATE_CHECK"]
+                "CLAM_EXCLUDE_NEXTCLOUD", "CLAM_EXCLUDE_CUSTOM", "UPDATE_CHECK", "BACKUP_DIR"]
         tok = request.form.get("WPSCAN_API_TOKEN", "").strip()
         if tok or request.form.get("token_remove"):
             keys.append("WPSCAN_API_TOKEN")

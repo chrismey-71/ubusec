@@ -35,6 +35,14 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
   - HTTP→HTTPS-Weiterleitung über Virtualmin anlegen und mit einem Aufruf prüfen.
   - Postfix: Anmeldung nur verschlüsselt (`smtpd_tls_auth_only`), verschlüsselter Versand (`smtp_tls_security_level = may`).
   - Postfix: Ergebnisfilter `=127.0.0.[2..11]` für Spamhaus-Sperrlisten.
+- **Alle Sicherungen an einem Ort: `/root/ubusec`** – in den Einstellungen (Scan → Sicherungen) frei wählbar.
+  - `korrekturen/` – Sicherungen der Korrekturen auf Knopfdruck (bisher `/var/lib/ubusec/fixes/<id>/`), auch die in die
+    Sicherung verschobenen Dateien; `ssh-schluessel/` – frühere authorized_keys (bisher `/var/lib/ubusec/ssh-backup`);
+    `quarantaene/` und `beweise/` – für die Befehle in den Hinweisen (bisher `/root/quarantaene`, `/root/beweise`).
+  - Vorhandene Sicherungen werden beim Update automatisch dorthin verschoben; „Rückgängig machen“ funktioniert weiter.
+  - Wird der Ordner geändert, zieht ubusec den Inhalt um. System-, Temp- und Webordner sind nicht erlaubt; der Ordner
+    ist nur für root lesbar und vom Virenscan und von AIDE ausgenommen (sonst würden gesicherte Schadprogramme
+    gemeldet). Die Befehle in den Hinweisen nennen den eingestellten Ordner.
 - Behoben: Der Knopf „wp-cron über einen Cronjob ausführen“ wurde vom Dienst abgelehnt (fehlte in der Liste der
   erlaubten Korrekturen).
 

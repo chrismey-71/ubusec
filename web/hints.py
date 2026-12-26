@@ -428,14 +428,14 @@ _H = [
         effort="prüfen", alarm=True)),
     (r"^rootkit\|/etc/ld.so.preload", dict(
         why="Diese Datei lädt eine Bibliothek in jedes Programm. Rootkits nutzen das, um Prozesse und Dateien zu verstecken.",
-        steps=["Inhalt und genannte Bibliothek sichern: sudo cp /etc/ld.so.preload <bibliothek> /root/beweise/",
+        steps=["Inhalt und genannte Bibliothek sichern: sudo cp /etc/ld.so.preload <bibliothek> /root/ubusec/beweise/",
                "Ohne bekannte Ursache (z. B. Sicherheitssoftware): Notfall-Hinweise befolgen."],
         effort="prüfen", alarm=True)),
     (r"^rootkit\|Prozesse laufen aus temporären", dict(
         why="Legitime Programme laufen praktisch nie aus /tmp oder /dev/shm. Malware nutzt diese Ordner, weil sie "
             "überall beschreibbar sind.",
         steps=["Prozess untersuchen: ls -l /proc/<PID>/exe; cat /proc/<PID>/cmdline; sudo ss -tp | grep <PID>",
-               "Programm sichern: sudo cp /proc/<PID>/exe /root/beweise/",
+               "Programm sichern: sudo cp /proc/<PID>/exe /root/ubusec/beweise/",
                "Beenden: sudo kill -9 <PID>", "Herkunft suchen (Cron, Dienste, Webanwendungen)."],
         effort="sofort", alarm=True)),
     (r"^rootkit\|Prozesse laufen aus gelöschten", dict(
@@ -490,7 +490,7 @@ _H = [
     # ------------------------------------------------------------- malware ---
     (r"^malware\|ClamAV: \d+ infizierte", dict(
         why="ClamAV hat Dateien mit bekannter Schadsoftware gefunden.",
-        steps=["In Quarantäne verschieben: sudo mkdir -p /root/quarantaene && sudo mv <datei> /root/quarantaene/",
+        steps=["In Quarantäne verschieben: sudo mkdir -p /root/ubusec/quarantaene && sudo mv <datei> /root/ubusec/quarantaene/",
                "Webseiten-Funde: CMS, Plugins und Themes aktualisieren, Admin-Passwörter ändern.",
                "Herausfinden, wie die Datei auf den Server kam (Upload, FTP, Webanwendung)."],
         effort="1 Std", alarm=True)),
@@ -823,7 +823,7 @@ _H = [
     (r"^apps\|Nextcloud: Hintertür \(Webshell\)", dict(
         why="Diese PHP-Datei gehört nicht zur App. Über sie kann jeder Befehle als Benutzer der Website ausführen – "
             "mit Zugriff auf alle Nextcloud-Daten, config.php (Datenbank-Passwort) und weitere Dateien dieses Benutzers.",
-        steps=["Datei NICHT einfach löschen, sondern sichern: sudo mkdir -p /root/beweise && sudo cp -p <datei> /root/beweise/",
+        steps=["Datei NICHT einfach löschen, sondern sichern: sudo mkdir -p /root/ubusec/beweise && sudo cp -p <datei> /root/ubusec/beweise/",
                "Website sofort sperren: sudo -u <benutzer> php occ maintenance:mode --on",
                "Zugriffsprotokoll prüfen, ob sie aufgerufen wurde: grep -h '<dateiname>' /var/log/virtualmin/*_access_log*",
                "Wurde sie aufgerufen (Status 200): Datenbank-Passwort, Nextcloud-Admin-Passwörter, App-Passwörter und "

@@ -20,7 +20,7 @@ import time
 STATE = os.environ.get("UBUSEC_STATE", "/var/lib/ubusec")
 AUTH = "/root/.ssh/authorized_keys"
 KEYONLY_FILE = "/etc/ssh/sshd_config.d/00-ubusec-root.conf"
-BACKUP_DIR = os.path.join(STATE, "ssh-backup")
+BACKUP_DIR = os.path.join(os.environ.get("UBUSEC_BACKUP") or "/root/ubusec", "ssh-schluessel")
 TYPES = ("ssh-ed25519", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-rsa",
          "sk-ssh-ed25519@openssh.com", "sk-ecdsa-sha2-nistp256@openssh.com")
 KEY_RX = re.compile(r"^(%s) ([A-Za-z0-9+/]{60,2000}={0,3})(?: (.{0,200}))?$" % "|".join(re.escape(t) for t in TYPES))
