@@ -3174,7 +3174,9 @@ process_queue() { # process_queue req|ctl
         # Danach den Bereich des Befunds neu prüfen lassen, damit die Meldung von selbst verschwindet (bzw. nach
         # „Rückgängig“ wieder erscheint) – nur wenn kein Scan läuft und für den Bereich noch keiner wartet
         local fmod=${REQ[module]:-} fq
-        if [[ " $ALL_MODULES " == *" $fmod "* ]] && grep -qE '"status": ?"(applied|nothing|undone)"' "$fdir/$fid.json" 2>/dev/null \
+        # Sicherheitsupdates ändern auch das Ergebnis der CVE-Prüfung – beide Bereiche neu prüfen
+        [ "$fk" = apt-security ] && [ "$fmod" = updates ] && fmod=updates,cve
+        if [[ " $ALL_MODULES updates,cve " == *" $fmod "* ]] && grep -qE '"status": ?"(applied|nothing|undone)"' "$fdir/$fid.json" 2>/dev/null \
            && ! grep -q '"running":true' "$STATE_DIR/status.json" 2>/dev/null \
            && ! grep -qslx "only=$fmod" "$QUEUE_DIR"/*.req 2>/dev/null; then
           fq="$QUEUE_DIR/$(date +%s)-fix-$fmod"

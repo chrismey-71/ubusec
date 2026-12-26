@@ -4,6 +4,8 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 
 ## 1.6.10 – unveröffentlicht
 
+- Nach „Sicherheitsupdates jetzt einspielen“ wird neben den Updates auch die CVE-Prüfung automatisch wiederholt –
+  erledigte USN-Meldungen verschwinden damit sofort.
 - **Ubuntu-Sicherheitsmeldungen verständlich:** Jede USN-Nummer ist ein Link zur Beschreibung bei Ubuntu, jede
   CVE-Nummer ein Link zu cve.org. Hinter jeder USN steht kurz auf Deutsch, was das betroffene Paket ist und wie wichtig
   es auf einem Server ist (z. B. „GCC, der C-/C++-Compiler – auf Servern nur zum Übersetzen von Programmen nötig“).
