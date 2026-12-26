@@ -1523,6 +1523,19 @@ def read_json(path, default=None):
         return default
 
 
+def known_ip_entries():
+    out = []
+    try:
+        for l in open(os.path.join(CONF_DIR, "known-ips"), encoding="utf-8"):
+            p = l.rstrip("\n").split("|")
+            if p and p[0] and not p[0].startswith("#"):
+                out.append({"ip": p[0], "label": p[1] if len(p) > 1 else "", "provider": p[2] if len(p) > 2 else "",
+                            "added": p[3] if len(p) > 3 else ""})
+    except OSError:
+        pass
+    return out
+
+
 def ignore_entries():
     out, note = [], ""
     try:
@@ -1705,6 +1718,7 @@ def create_app():
     def ctx():
         return dict(NEW_VERSION=update_info() if session.get("user") else None, MODULES=MODULES, MOD_TITLE=MOD_TITLE, SEVERITIES=SEVERITIES, SEV_NAME=SEV_NAME,
                     accept_area=accept_area, protected=protected, pattern_protected=pattern_protected,
+                    known_ip_entries=known_ip_entries,
                     QUICK=QUICK, csrf=session.get("csrf", ""), user=session.get("user"),
                     host=os.uname().nodename, INCIDENT=INCIDENT, VERSION=VERSION)
 
@@ -2154,6 +2168,33 @@ def create_app():
         flash("Die letzte Übernahme von „%s“ wird zurückgenommen; der Bereich wird gleich neu geprüft und meldet die damals "
               "übernommenen Änderungen wieder." % area, "ok")
         return redirect(url_for("baseline_view"))
+
+    def valid_ip(v):
+        import ipaddress
+        try:
+            ip = ipaddress.ip_address(v)
+        except ValueError:
+            return False
+        return not (ip.is_loopback or ip.is_unspecified)
+
+    @app.route("/eigene-adressen/merken", methods=["POST"])
+    def known_ip_add():
+        ip = request.form.get("ip", "").strip()
+        label = re.sub(r"[^\w .-]", "", request.form.get("label", ""), flags=re.UNICODE).strip()[:40]
+        if not valid_ip(ip):
+            abort(400)
+        enqueue_ctl({"action": "knownip", "ip": ip, "label": label, "user": session["user"]})
+        flash("%s wird als deine Adresse gemerkt. „Prüfung wiederholen“ zeigt die Einordnung." % ip, "ok")
+        return redirect(request.referrer or url_for("settings"))
+
+    @app.route("/eigene-adressen/entfernen", methods=["POST"])
+    def known_ip_del():
+        ip = request.form.get("ip", "").strip()
+        if not valid_ip(ip):
+            abort(400)
+        enqueue_ctl({"action": "knownipdel", "ip": ip, "user": session["user"]})
+        flash("%s wird aus den eigenen Adressen entfernt." % ip, "ok")
+        return back("adressen")
 
     @app.route("/ignorieren", methods=["POST"])
     def ignore():

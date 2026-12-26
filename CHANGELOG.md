@@ -4,6 +4,11 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 
 ## 1.6.11 – unveröffentlicht
 
+- **Anmeldeprotokoll erkennt deine Adressen.** „Anmeldeprotokoll ansehen“ ordnet jede Anmeldung ein: deine aktuelle
+  Verbindung (erkannt über die SSH-Verbindung, über die auch der Tunnel zur Weboberfläche läuft), gemerkte Adressen
+  und – bei wechselnder Heim-IP – Adressen desselben Anbieters (über den Rückwärts-Namen, z. B. kabelplus.at).
+  Unbekannte Adressen sind gelb markiert und haben den Knopf „Das bin ich – merken“ (mit Bezeichnung, z. B.
+  „Zuhause“). Neue Liste unter Einstellungen → Eigene Adressen, Einträge lassen sich dort entfernen.
 - Weboberfläche: „--accept“ und andere Befehle mit zwei Bindestrichen werden nicht mehr zu einem langen Strich
   zusammengezogen (Schrift-Ligatur abgeschaltet).
 - Befundzeile: „✓ behoben“ und „⚡ per Klick behebbar“ stehen direkt hinter der Meldung und schieben die Aufwandsangabe

@@ -476,6 +476,66 @@ def wtmp_analysis(items):
     return findings
 
 
+KNOWN_IPS = "/etc/ubusec/known-ips"     # Zeilen: ip|bezeichnung|anbieter-domain
+IP_RX = re.compile(r"(?<![\w:.])((?:\d{1,3}\.){3}\d{1,3}|[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{0,4}){2,7})(?![\w:.])")
+
+
+def rdns_suffix(ip):
+    """Anbieter-Domain aus dem Rückwärts-Namen, z. B. 84-115-1-2.dynamic.kabelplus.at → kabelplus.at"""
+    out = run(["getent", "hosts", ip], 10)[1].split()
+    host = out[1].lower().rstrip(".") if len(out) > 1 else ""
+    parts = host.split(".")
+    if len(parts) < 3:
+        return ""
+    two = ".".join(parts[-2:])
+    return ".".join(parts[-3:]) if parts[-2] in ("co", "or", "ac", "gv", "com", "net") else two
+
+
+def current_ips():
+    """Adressen der gerade bestehenden SSH-Verbindungen – darüber läuft auch der Tunnel zur Weboberfläche."""
+    ips = set(re.findall(r"\(([0-9a-fA-F:.]+)\)", run(["who"], 10)[1]))
+    for l in run(["ss", "-Htnp", "state", "established"], 15)[1].splitlines():
+        if '"sshd' in l:
+            f = l.split()
+            if len(f) >= 4:
+                ips.add(f[3].rsplit(":", 1)[0].strip("[]").replace("::ffff:", ""))
+    return {i for i in ips if i and not i.startswith(("127.", "::1"))}
+
+
+def known_ips():
+    res = []
+    try:
+        for l in open(KNOWN_IPS, encoding="utf-8"):
+            p = l.rstrip("\n").split("|")
+            if p and p[0] and not p[0].startswith("#"):
+                res.append((p[0], p[1] if len(p) > 1 else "", p[2] if len(p) > 2 else ""))
+    except OSError:
+        pass
+    return res
+
+
+def ip_label(ip, cur, known, cache):
+    """→ (state, text): wem gehört die Adresse vermutlich?"""
+    if ip in cur:
+        return "ok", "deine aktuelle Verbindung"
+    for k, name, suf in known:
+        if k == ip:
+            return "ok", "bekannt" + (": " + name if name else "")
+    if ip not in cache:
+        cache[ip] = rdns_suffix(ip)
+    suf = cache[ip]
+    if suf:
+        for k, name, ksuf in known:
+            if ksuf and ksuf == suf:
+                return "ok", "gleicher Anbieter (%s) wie „%s“" % (suf, name or k)
+        for c in cur:
+            if c not in cache:
+                cache[c] = rdns_suffix(c)
+            if cache[c] == suf:
+                return "ok", "gleicher Anbieter (%s) wie deine aktuelle Verbindung" % suf
+    return "warn", "unbekannte Adresse%s – bist du das?" % (" (%s)" % suf if suf else "")
+
+
 def wtmp_view(args):
     """Anmeldeprotokoll zum Ansehen: Umfeld eines gelöschten Eintrags (±3 Stunden) und die letzten 30 Einträge."""
     import datetime
@@ -485,6 +545,8 @@ def wtmp_view(args):
         if not f.endswith((".gz", ".xz")):
             lines += run(["last", "-F", "-x", "-w", "-f", f], 60)[1].splitlines()
 
+    cur, known, cache = current_ips(), known_ips(), {}
+
     def row(l, label=""):
         lm = LAST_RX.match(l)
         st = "info"
@@ -492,8 +554,18 @@ def wtmp_view(args):
             st = "ok"
         if re.search(r"\bcrash\b|\bdown\b", l):
             st = "ok"           # Absturz/Herunterfahren während einer Sitzung – erklärt leere Einträge
-        return {"item": label or (_ptime(lm.group(4)).strftime("%d.%m.%Y %H:%M") if lm and _ptime(lm.group(4)) else "–"),
-                "result": re.sub(r" {2,}", "  ", l.strip())[:200], "state": st}
+        r = {"item": label or (_ptime(lm.group(4)).strftime("%d.%m.%Y %H:%M") if lm and _ptime(lm.group(4)) else "–"),
+             "result": re.sub(r" {2,}", "  ", l.strip())[:200], "state": st}
+        m = IP_RX.search(lm.group(3) if lm else "")
+        if m and not (lm and lm.group(1) in ("reboot", "shutdown")):
+            ist, txt = ip_label(m.group(1), cur, known, cache)
+            r["result"] += "  → " + txt
+            r["ip"] = m.group(1)
+            if ist == "warn":
+                r["state"], r["unknown"] = "warn", True
+            elif st == "info":
+                r["state"] = "ok"
+        return r
     for a in args:
         if not re.fullmatch(r"\d{12}", a):
             continue
@@ -512,6 +584,9 @@ def wtmp_view(args):
     rows += [row(l) for l in lines if l.strip() and not l.startswith("wtmp")][:30]
     rows.append({"item": "Lesehilfe", "result": "reboot/shutdown = Neustart; „crash“ oder „down“ = Sitzung endete durch Absturz/"
                  "Neustart – das erklärt einen leeren Eintrag. Unbekannte Benutzer oder IP-Adressen sind verdächtig.", "state": "info"})
+    rows.append({"item": "Deine Adresse", "result": ("Aktuell verbunden von: " + ", ".join(sorted(cur))) if cur else
+                 "Keine SSH-Verbindung erkannt – öffnest du die Weboberfläche über einen SSH-Tunnel, wird deine Adresse hier "
+                 "erkannt. Bekannte Adressen: Einstellungen → Eigene Adressen.", "state": "info"})
     return rows
 
 

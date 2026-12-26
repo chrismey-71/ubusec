@@ -77,7 +77,12 @@
       {% elif res %}
         <h4 class="verdict verdict-{{ res.verdict }}">{{ res.summary }}</h4>
         <table class="verify-rows">
-          {% for row in res.rows %}<tr class="st-{{ row.state }}"><th>{{ row.item }}</th><td>{{ row.result }}</td></tr>{% endfor %}
+          {% for row in res.rows %}<tr class="st-{{ row.state }}"><th>{{ row.item }}</th><td>{{ row.result }}
+            {% if row.unknown and row.ip %}<form method="post" action="{{ url_for('known_ip_add') }}" class="inline">
+              <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ip" value="{{ row.ip }}">
+              <input name="label" placeholder="z. B. Zuhause" maxlength="40" size="12" aria-label="Bezeichnung">
+              <button class="btn btn-quiet" data-confirm="{{ row.ip }} als deine eigene Adresse merken? Künftige Anmeldungen von dort (und vom selben Anbieter) gelten dann als bekannt.">Das bin ich – merken</button>
+            </form>{% endif %}</td></tr>{% endfor %}
         </table>
         <form method="post" action="{{ url_for('verify_start') }}" class="inline">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="report" value="{{ r.id }}"><input type="hidden" name="idx" value="{{ f.idx }}">

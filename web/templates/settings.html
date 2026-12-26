@@ -284,6 +284,27 @@
 </section>
 
 {# ----------------------------------------------------------- Fehlalarme #}
+<section class="setting" id="adressen">
+  <h2>Eigene Adressen</h2>
+  <p class="small">Adressen, von denen du dich anmeldest. ubusec markiert Anmeldungen von dort (und vom selben Anbieter –
+    hilfreich bei wechselnder Heim-IP) im Anmeldeprotokoll als bekannt. Deine aktuelle Verbindung erkennt ubusec ohnehin
+    selbst; neue Adressen merkst du im Anmeldeprotokoll mit „Das bin ich – merken“.</p>
+  {% set kips = known_ip_entries() %}
+  {% if kips %}
+  <ul class="ignorelist">
+    {% for k in kips %}
+    <li><div><code>{{ k.ip }}</code>{% if k.label %} · {{ k.label }}{% endif %}
+        {% if k.provider %}<br><span class="muted small">Anbieter: {{ k.provider }}</span>{% endif %}
+        {% if k.added %}<br><span class="muted small">gemerkt {{ k.added }}</span>{% endif %}</div>
+      <form method="post" action="{{ url_for('known_ip_del') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ip" value="{{ k.ip }}">
+        <button class="btn btn-quiet">Entfernen</button>
+      </form></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="muted">Noch keine Adresse gemerkt.</p>{% endif %}
+</section>
+
 <section class="setting" id="baseline">
   <h2>Baseline</h2>
   <p>Der bekannte gute Zustand: Benutzer, sudo-Regeln, SSH-Schlüssel, Ports, Cronjobs, Dienste und SUID-Dateien, gegen

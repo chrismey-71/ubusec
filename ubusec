@@ -3212,6 +3212,22 @@ process_queue() { # process_queue req|ctl
           audit "IGNORE ALLE ENTFERNT $user (Sicherung: $ib)"
         fi
         ensure_dirs ;;
+      knownip|knownipdel)
+        # eigene Adressen für das Anmeldeprotokoll: ip|bezeichnung|anbieter-domain|datum
+        local kip=${REQ[ip]:-} klabel=${REQ[label]:-} kf=$CONF_DIR/known-ips ksuf
+        python3 -I -c 'import ipaddress,sys; a=ipaddress.ip_address(sys.argv[1]); sys.exit(a.is_loopback or a.is_unspecified)' "$kip" 2>/dev/null \
+          || { audit "ABGELEHNT $user: Adresse '$kip'"; continue; }
+        klabel=$(python3 -I -c 'import re,sys; print(re.sub(r"[^\w .-]", "", sys.argv[1])[:40].strip())' "$klabel" 2>/dev/null)
+        touch "$kf"
+        grep -v "^$(sed 's/[.]/\\./g' <<<"$kip")|" "$kf" >"$kf.tmp" || true
+        if [ "$action" = knownip ]; then
+          ksuf=$(getent hosts "$kip" | awk '{print tolower($2)}' | sed 's/\.$//' | awk -F. 'NF>=3{ if ($(NF-1) ~ /^(co|or|ac|gv|com|net)$/) print $(NF-2)"."$(NF-1)"."$NF; else print $(NF-1)"."$NF }')
+          printf '%s|%s|%s|%s\n' "$kip" "$klabel" "$ksuf" "$(date '+%F')" >>"$kf.tmp"
+          audit "EIGENE ADRESSE gemerkt von $user: $kip ${klabel:+($klabel)}"
+        else
+          audit "EIGENE ADRESSE entfernt von $user: $kip"
+        fi
+        chown root:"$(grp)" "$kf.tmp" && chmod 640 "$kf.tmp" && mv -f "$kf.tmp" "$kf" ;;
       acceptundo)
         local ua=${REQ[area]:-}
         [[ " $ACCEPT_AREAS " == *" $ua "* ]] || { audit "ABGELEHNT $user: Baseline-Bereich '$ua'"; continue; }
