@@ -9,6 +9,10 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
   ist abgeblendet. „Als Fehlalarm ausblenden“ ist für erledigte Punkte nicht mehr nötig – und auch nicht gedacht:
   Es würde das Problem dauerhaft verstecken, falls es wiederkommt. Läuft gerade ein Scan, bestätigt der nächste
   Prüflauf das Ergebnis.
+- **Ältere Berichte kennzeichnen überholte Bereiche.** Wurde ein Bereich später erneut geprüft, steht in dem
+  älteren Bericht dort „Dieser Bereich wurde danach erneut geprüft“ mit Link zum aktuellen Stand; die Meldungen von
+  damals sind abgeblendet und ohne Korrektur-Knöpfe. Bisher führte z. B. ein Klick auf eine Kachel der Übersicht in
+  den letzten Vollscan, der längst erledigte Punkte anderer Bereiche noch wie offen zeigte.
 - **Linux Malware Detect schafft große Server jetzt vollständig.**
   - Bilder, Videos, Audio, PDFs und Schriften überspringt maldet (eigene Liste in `ignore_file_ext`, Einträge des
     Administrators bleiben). maldet sucht Web-Malware in Code; ClamAV prüft die Mediendateien weiter. `.ico` und

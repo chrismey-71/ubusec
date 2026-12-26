@@ -28,8 +28,14 @@
       <h2><span>{{ MOD_TITLE[m] }}</span></h2>
       <span class="muted small">{{ r.modules[m] | dur }}</span>
     </div>
-    <div class="findings">
-    {% for f in fs %}{{ ui.finding(f, r) }}{% else %}<p class="ok-line">Keine Auffälligkeiten.</p>{% endfor %}
+    {% set nx = newer.get(m) %}
+    {% if nx %}
+    <p class="stale-note">Dieser Bereich wurde danach erneut geprüft ({{ nx.finished | ago }}). Hier steht der Stand von damals;
+      aktuell: <a href="{{ url_for('report', rid=nx.id) }}#mod-{{ m }}">Bericht vom {{ nx.started | dt('%d.%m.%Y, %H:%M') }}</a>
+      · <a href="{{ url_for('recommendations') }}">Empfehlungen</a></p>
+    {% endif %}
+    <div class="findings{% if nx %} is-stale{% endif %}">
+    {% for f in fs %}{{ ui.finding(f, r, actions=not nx) }}{% else %}<p class="ok-line">Keine Auffälligkeiten.</p>{% endfor %}
     </div>
   </section>
 {% endfor %}

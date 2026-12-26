@@ -583,3 +583,7 @@ table.tools td:nth-child(3), .protocol > div:nth-child(2) dd, .protocol > div:nt
   .mstat .mtime { display: none; }
   .finding .sev { font-size: .85rem; }
 }
+
+/* Bericht: Bereich wurde später erneut geprüft */
+.stale-note { border-left: 3px solid var(--ok); padding: .4rem .7rem; margin: .3rem 0 .6rem; font-size: .9rem; background: color-mix(in srgb, var(--ok) 8%, transparent); }
+.findings.is-stale { opacity: .55; }

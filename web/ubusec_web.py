@@ -1908,7 +1908,15 @@ def create_app():
         if not r:
             abort(404)
         mods = [m for m, _, _ in MODULES if m in r.get("modules", {})]
-        return render_template("report.html", r=r, mods=mods, raw_files=raw_files(r))
+        # Bereiche, die ein späterer Scan erneut geprüft hat: hier nur noch Stand von damals
+        newer = {}
+        for m in mods:
+            for x in all_reports(60):
+                if m in x.get("modules", {}):
+                    if x["id"] != r["id"] and x.get("finished", 0) > r.get("finished", 0):
+                        newer[m] = x
+                    break
+        return render_template("report.html", r=r, mods=mods, raw_files=raw_files(r), newer=newer)
 
     @app.route("/berichte/<rid>/<fmt>")
     def report_file(rid, fmt):
