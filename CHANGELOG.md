@@ -4,6 +4,10 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 
 ## 1.6.10 – unveröffentlicht
 
+- **CVE-Prüfung ohne Fehlalarme bei behobenen USNs:** Ist das Programm `pro` vorhanden, gleicht ubusec jede von
+  OpenSCAP gefundene USN mit `pro fix --dry-run` ab. Meldet Ubuntu sie als behoben oder nicht betroffen, zählt sie
+  nicht mehr als offen (eigene Info-Meldung). Typische Ursache der Abweichung: Reste entfernter Pakete (dpkg-Status
+  „rc“) mit alter Versionsnummer – die Info-Meldung nennt sie samt Befehl zum Entfernen.
 - Nach „Sicherheitsupdates jetzt einspielen“ wird neben den Updates auch die CVE-Prüfung automatisch wiederholt –
   erledigte USN-Meldungen verschwinden damit sofort.
 - **Ubuntu-Sicherheitsmeldungen verständlich:** Jede USN-Nummer ist ein Link zur Beschreibung bei Ubuntu, jede

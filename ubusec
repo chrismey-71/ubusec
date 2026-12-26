@@ -364,6 +364,32 @@ for h in sorted(hits):
     t, s, n = defs.get(h) or (h, '', 0)
     print(f"{s or 'Unknown'}\t{n}\t{t}")
 PY
+  # Gegenprobe mit Ubuntus eigenem Werkzeug: OpenSCAP wertet auch Reste entfernter Pakete (dpkg-Status „rc“) mit
+  # ihrer alten Version – dann bleibt eine längst behobene USN als offen stehen. Was „pro fix“ als behoben bzw. nicht
+  # betroffen meldet, zählt nicht als offen (höchstens 40 Abfragen, je ~1–3 s).
+  if have pro && [ -s "$RAW/cve-hits.tsv" ]; then
+    local usn line ok_usn=() keep; keep=$(mktemp)
+    local nchk=0
+    while IFS= read -r line; do
+      usn=$(grep -oE 'USN-[0-9]{3,5}-[0-9]{1,2}' <<<"$line" | head -1)
+      if [ -n "$usn" ] && (( nchk < 40 )); then
+        nchk=$((nchk+1))
+        # nur die Zeile der angefragten USN zählt – verwandte („[related]“) nicht mitprüfen
+        if timeout 60 pro fix --dry-run --no-related "$usn" </dev/null 2>&1 | tee -a "$RAW/pro-fix-check.txt" \
+             | grep -qiE "$usn (\[requested\] )?(is resolved|does not affect)"; then
+          ok_usn+=("$usn"); continue
+        fi
+      fi
+      printf '%s\n' "$line" >>"$keep"
+    done <"$RAW/cve-hits.tsv"
+    mv -f "$keep" "$RAW/cve-hits.tsv"
+    if (( ${#ok_usn[@]} )); then
+      local rcp; rcp=$(dpkg -l 2>/dev/null | awk '$1=="rc"{print $2}' | head -20 | paste -sd' ' -)
+      add INFO cve "${#ok_usn[@]} USN-Meldungen laut Ubuntu bereits behoben (OpenSCAP meldete sie noch)" "${ok_usn[@]:0:12}" \
+        "Geprüft mit: pro fix --dry-run --no-related <USN> (Protokoll: $RAW/pro-fix-check.txt)" \
+        ${rcp:+"Häufige Ursache – Reste entfernter Pakete (dpkg „rc“): $rcp – entfernen mit sudo apt purge <paket>"}
+    fi
+  fi
   local total; total=$(grep -c . "$RAW/cve-hits.tsv")
   if (( total == 0 )); then
     add INFO cve "Keine offenen CVEs mit verfügbarem Fix gefunden (Ubuntu OVAL, $(date -r "$oval" +%d.%m.%Y))"
