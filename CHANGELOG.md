@@ -4,6 +4,8 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 
 ## 1.6.10 – unveröffentlicht
 
+- **„Alle wieder anzeigen“** bei den ausgeblendeten Fehlalarmen (Einstellungen): blendet alle Meldungen auf einmal
+  wieder ein. Die bisherige Liste wird vorher im Sicherungsordner unter `fehlalarme/` gesichert.
 - Behoben: Nach „Wieder anzeigen“ bei einem ausgeblendeten Fehlalarm meldete die Einstellungsseite manchmal „Die Liste ist
   für die Weboberfläche nicht lesbar“ – die neu geschriebene Liste bekam ihre Rechte erst einen Moment zu spät.
 - **CVE-Prüfung ohne Fehlalarme bei behobenen USNs:** Ist das Programm `pro` vorhanden, gleicht ubusec jede von

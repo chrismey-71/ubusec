@@ -291,6 +291,11 @@
   {% elif not ignores %}
     <p class="muted">Keine Meldungen ausgeblendet. In Berichten und Empfehlungen kannst du geprüfte Fehlalarme mit „Als Fehlalarm ausblenden“ hierher verschieben.</p>
   {% else %}
+  <form method="post" action="{{ url_for('unignore_all') }}" class="inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn" data-confirm="Alle {{ ignores|length }} ausgeblendeten Meldungen wieder anzeigen? Die bisherige Liste wird vorher im Sicherungsordner gesichert.">Alle wieder anzeigen ({{ ignores|length }})</button>
+    <span class="small muted">Danach siehst du wieder alles und kannst echte Fehlalarme einzeln neu ausblenden.</span>
+  </form>
   <ul class="ignorelist">
     {% for e in ignores %}
     <li>

@@ -3034,6 +3034,16 @@ process_queue() { # process_queue req|ctl
           local bq; bq="$QUEUE_DIR/$(date +%s)-baseline"
           printf 'action=scan\nmode=quick\nonly=baseline\nuser=%s\n' "$user" >"$bq.tmp" && mv -f "$bq.tmp" "$bq.req"
         fi ;;
+      unignoreall)
+        # Alle Muster entfernen; Kommentarkopf bleibt. Vorher sichern, damit sich die Liste wiederherstellen lässt.
+        if [ -s "$IGNORE_FILE" ]; then
+          local ib="$BACKUP_DIR/fehlalarme"; install -d -m 0700 "$ib"
+          cp -p "$IGNORE_FILE" "$ib/ignore.list.$(date +%Y%m%d-%H%M%S)"
+          grep -E '^#' "$IGNORE_FILE" | grep -v '^# per Weboberfl' >"$IGNORE_FILE.tmp"
+          chown root:"$(grp)" "$IGNORE_FILE.tmp" && chmod 640 "$IGNORE_FILE.tmp" && mv -f "$IGNORE_FILE.tmp" "$IGNORE_FILE"
+          audit "IGNORE ALLE ENTFERNT $user (Sicherung: $ib)"
+        fi
+        ensure_dirs ;;
       ignore|unignore)
         local pattern=${REQ[pattern]:-}
         if [ ${#pattern} -lt 3 ] || [ ${#pattern} -gt 300 ] || [[ $pattern =~ [[:cntrl:]] ]]; then

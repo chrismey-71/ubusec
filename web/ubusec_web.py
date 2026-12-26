@@ -2392,6 +2392,15 @@ def create_app():
         flash("Die Meldung wird ab dem nächsten Scan wieder angezeigt.", "ok")
         return back("fehlalarme")
 
+    @app.route("/einstellungen/fehlalarm/alle-entfernen", methods=["POST"])
+    def unignore_all():
+        if not ignore_entries():
+            return back("fehlalarme")
+        enqueue_ctl({"action": "unignoreall", "user": session["user"]})
+        flash("Alle ausgeblendeten Meldungen werden ab dem nächsten Scan wieder angezeigt – am besten jetzt einen Vollscan "
+              "starten. Die bisherige Liste ist im Sicherungsordner (fehlalarme/) gesichert.", "ok")
+        return back("fehlalarme")
+
     # ------------------------------------------------------------ Werkzeuge ------
     @app.route("/werkzeuge")
     def tools():
