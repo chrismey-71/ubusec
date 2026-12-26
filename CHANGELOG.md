@@ -6,6 +6,8 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 
 - Weboberfläche: 8 statt 4 Bearbeitungs-Threads; die harmlose Warnung „waitress.queue: Task queue depth is 1“ erscheint
   nicht mehr im Journal.
+- Kernel-Parameter: Steht `fs.suid_dumpable` auf 2, weil apport es bei jedem Dienststart zurücksetzt, sagt die Meldung
+  das jetzt dazu (mit Verweis auf „Absturzberichte (apport) aktiv“ und dessen Knopf).
 
 ## 1.6.9 – 2026-12-26
 

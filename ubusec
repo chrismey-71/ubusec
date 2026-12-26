@@ -552,7 +552,13 @@ mod_config() {
     "net.ipv6.conf.all.accept_redirects:^0$:NIEDRIG"; do
     IFS=: read -r key want sev <<<"$spec"
     cur=$(sysctl -n "$key" 2>/dev/null) || continue
-    [[ $cur =~ $want ]] || echo "$sev $key = $cur (empfohlen ${want//[\^\$]/})" >>"$RAW/sysctl-dev.txt"
+    if ! [[ $cur =~ $want ]]; then
+      local why=""
+      # apport setzt fs.suid_dumpable bei jedem Dienststart auf 2 – eine Einstellung in /etc/sysctl.d hilft dann nicht
+      [ "$key" = fs.suid_dumpable ] && grep -q '^|/usr/share/apport/' /proc/sys/kernel/core_pattern 2>/dev/null \
+        && why=" – wird von apport zurückgesetzt, siehe „Absturzberichte (apport) aktiv“"
+      echo "$sev $key = $cur (empfohlen ${want//[\^\$]/})$why" >>"$RAW/sysctl-dev.txt"
+    fi
   done
   for sev in MITTEL NIEDRIG; do
     grep "^$sev " "$RAW/sysctl-dev.txt" | cut -d' ' -f2- >"$RAW/sysctl-$sev.txt"
