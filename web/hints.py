@@ -178,6 +178,35 @@ _H = [
                "$ sudo sysctl --system",
                "Vorsicht bei Servern mit Docker/VPN: ip_forward und Redirect-Werte können dort nötig sein."],
         effort="15 Min")),
+    (r"^config\|Selten genutzte Netzwerkprotokolle nicht gesperrt", dict(
+        why="DCCP, SCTP, RDS und TIPC braucht ein Webserver praktisch nie. Der Kernel lädt ihre Module aber automatisch, "
+            "sobald ein Programm sie anfordert – auch ein Angreifer ohne root-Rechte. In diesen Modulen gab es wiederholt "
+            "Lücken, über die sich Rechte ausweiten ließen.",
+        steps=["Mit dem Knopf oder von Hand in /etc/modprobe.d/ubusec-protokolle.conf je Protokoll: install dccp /bin/false",
+               "Bereits geladene Module verschwinden erst nach dem nächsten Neustart.",
+               "SCTP nur auslassen, wenn eine Telefonanlage (Asterisk) oder WebRTC-Server es nutzt."],
+        effort="5 Min")),
+    (r"^config\|Absturzberichte \(apport\) aktiv", dict(
+        why="apport sammelt Speicherabbilder abgestürzter Programme – auf einem Server unnötig, und die Abbilder können "
+            "Passwörter oder Sitzungsdaten enthalten. Außerdem setzt apport beim Start fs.suid_dumpable auf 2; deshalb "
+            "meldet ubusec diesen Wert manchmal, obwohl er in /etc/sysctl.d auf 0 steht.",
+        steps=["Mit dem Knopf oder von Hand: in /etc/default/apport enabled=0",
+               "$ sudo systemctl disable --now apport.service",
+               "$ sudo sysctl -w fs.suid_dumpable=0"],
+        effort="5 Min")),
+    (r"^config\|Redis ohne Passwort", dict(
+        why="Redis dient Nextcloud und WordPress als schneller Zwischenspeicher. Ohne Passwort kann jedes Programm, das den "
+            "Port erreicht – auf einem Server mit mehreren Websites also jede Website –, die Daten lesen, ändern oder "
+            "löschen und darüber z. B. Sitzungen übernehmen. Ist Redis von außen erreichbar, ist das ein bekannter Weg "
+            "für Einbrüche.",
+        steps=["Passwort setzen: in /etc/redis/redis.conf requirepass <langes-zufallspasswort>",
+               "$ sudo systemctl restart redis-server",
+               "Danach das Passwort in jeder Anwendung eintragen, die Redis nutzt – z. B. Nextcloud config.php: "
+               "'redis' => ['host' => 'localhost', 'port' => 6379, 'password' => '…']",
+               "Alternative ohne Passwort: nur Unix-Socket (port 0, unixsocket /run/redis/redis-server.sock, "
+               "unixsocketperm 770) und die Website-Benutzer in die Gruppe redis aufnehmen.",
+               "Erreichbar von außen: bind 127.0.0.1 -::1 und protected-mode yes setzen."],
+        effort="20 Min")),
     (r"^config\|Arbeitsspeicher knapp", dict(
         why="Ist der Swap stark belegt, reicht der Arbeitsspeicher im Alltag nicht. Programme werden langsam, und bei "
             "Lastspitzen beendet der Kernel Prozesse zwangsweise (OOM) – Websites, Datenbank oder ein laufender Scan.",

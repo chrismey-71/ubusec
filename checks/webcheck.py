@@ -505,6 +505,9 @@ def check_domain(domain, vh, full):
         x = fetch(domain, ip, d, limit=16384)
         if x and x.status == 200 and re.search(rb"<title>Index of ", x.body):
             agg("MITTEL", "Verzeichnisauflistung aktiv (Dateien eines Ordners sichtbar)", "https://%s%s" % (domain, d))
+            dr = (vh.get(domain) or {}).get("docroot")
+            if dr and os.path.isdir(dr + d):
+                agg("MITTEL", "Verzeichnisauflistung aktiv (Dateien eines Ordners sichtbar)", "Ordner: " + os.path.realpath(dr + d))
 
     # --- gründliche TLS-Prüfung (nur Vollscan, optional) ---------------------------
     if full and os.environ.get("SITES_TESTSSL") == "1" and shutil_which("testssl.sh"):
@@ -1033,6 +1036,9 @@ def check_wordpress(path, vh):
                             "Befehl: sudo -u %s wp plugin update %s --path=%s" % (owner, slug, path))
                 else:
                     agg("NIEDRIG", "WordPress-Themes mit verfügbaren Updates", "%s – %s %s → %s" % (label, slug, v, latest))
+                    if wpcli:
+                        agg("NIEDRIG", "WordPress-Themes mit verfügbaren Updates",
+                            "Befehl: sudo -u %s wp theme update %s --path=%s" % (owner, slug, path))
             if kind == "plugin":
                 for t in wpscan_vulns(slug, v):
                     agg("HOCH", "WordPress-Plugins mit bekannten Sicherheitslücken (WPScan)", "%s – %s %s: %s" % (label, slug, v, t))
@@ -1107,6 +1113,7 @@ def check_wordpress(path, vh):
         w = fetch(dom, ip, base + "/wp-includes/version.php", limit=4096)
         if w and w.status == 200 and len(w.body.strip()) < 200 and b"<html" not in w.body.lower():
             agg("NIEDRIG", "WordPress: PHP-Dateien in wp-includes direkt aufrufbar", label)
+            agg("NIEDRIG", "WordPress: PHP-Dateien in wp-includes direkt aufrufbar", "wp-includes sperren in: %s" % path)
         # Autorenscan: /?author=1 leitet auf /author/<anmeldename>/ weiter
         a1 = fetch(dom, ip, base + "/?author=1", limit=2048)
         if a1 and a1.status in (301, 302, 307, 308):
@@ -1355,10 +1362,12 @@ def check_roundcube(path, vh):
     cfg = read(os.path.join(path, "config", "config.inc.php"))
     if re.search(r"\$config\['enable_installer'\]\s*=\s*true", cfg):
         agg("HOCH", "Roundcube: Installer in der Konfiguration aktiviert", label)
+        agg("HOCH", "Roundcube: Installer in der Konfiguration aktiviert", "Konfiguration: " + os.path.join(path, "config", "config.inc.php"))
     if site:
         x = fetch(site[0], site[1], site[2].rstrip("/") + "/logs/errors.log", limit=2048)
         if x and x.status == 200 and not is_html(x) and x.body:
             agg("HOCH", "Roundcube: Protokolldateien öffentlich abrufbar", label + "/logs/")
+            agg("HOCH", "Roundcube: Protokolldateien öffentlich abrufbar", "Protokollordner: %s (%s)" % (os.path.join(path, "logs"), site[0]))
     return {"path": path, "version": ver}
 
 

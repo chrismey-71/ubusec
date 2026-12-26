@@ -26,6 +26,21 @@ Schutz vor dem Aussperren):
   svc-restart    Dienste mit alten Bibliotheken neu starten (ohne dbus, logind, ssh)
   proc-restart   Nextcloud-Hilfsprogramm bzw. Collabora nach App-Update neu starten
   svc-rpcbind    rpcbind abschalten (nur wenn kein NFS genutzt wird)
+  wp-update      Plugins/Themes mit wp-cli aktualisieren (vorher Ordner und Datenbank sichern)
+  wp-includes    PHP-Dateien in wp-includes per .htaccess sperren
+  no-index       Verzeichnisauflistung per .htaccess abschalten
+  rc-installer   Roundcube: enable_installer = false
+  rc-logs        Roundcube: Protokollordner sperren
+  apache-harden  ServerTokens Prod, ServerSignature Off, TraceEnable Off
+  web-headers    HSTS, nosniff, Referrer-Policy, X-Frame-Options in die VirtualHosts einer Domain
+  le-renew       Let's-Encrypt-Zertifikat erneuern (Virtualmin bzw. certbot)
+  vmin-spam      Spamfilter einer Domain in Virtualmin einschalten
+  mysql-clean    anonyme Benutzer und leere Testdatenbank entfernen
+  keys-chmod     authorized_keys auf 600
+  apt-security   ausstehende Sicherheitsupdates jetzt einspielen
+  reboot-plan    Neustart für 04:30 planen
+  apport-off     apport abschalten
+  proto-block    dccp, sctp, rds, tipc sperren
 Vor jeder Änderung wird gesichert. Bei Website-Änderungen wird die Startseite vorher und nachher abgerufen;
 liefert sie danach einen Serverfehler, nimmt fix.py die Änderung sofort selbst zurück.
 """
@@ -39,6 +54,7 @@ import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
 # Sicherungen liegen im Sicherungsordner von ubusec (Einstellungen, Standard /root/ubusec), nicht mehr im Statusordner
@@ -171,6 +187,44 @@ def restore(changes):
                 except OSError:
                     pass
             continue
+        if "tree" in c:
+            if os.path.exists(c["tree_backup"]):
+                if os.path.lexists(c["tree"]):
+                    if os.path.isdir(c["tree"]) and not os.path.islink(c["tree"]):
+                        shutil.rmtree(c["tree"])
+                    else:
+                        os.remove(c["tree"])
+                run(["cp", "-a", c["tree_backup"], c["tree"]], 600)
+            continue
+        if "symlink" in c:
+            if not c["existed"] and os.path.islink(c["symlink"]):
+                os.remove(c["symlink"])
+            continue
+        if "vmin_feature" in c:
+            run(["virtualmin", "disable-feature", "--domain", c["vmin_feature"][0], c["vmin_feature"][1]], 300)
+            continue
+        if "mysql_restore" in c:
+            try:
+                base = mysql_base()
+                with open(c["mysql_restore"], encoding="utf-8") as fh:
+                    subprocess.run(base, stdin=fh, capture_output=True, timeout=60)
+            except (Refuse, OSError, subprocess.TimeoutExpired):
+                pass
+            continue
+        if "shutdown_planned" in c:
+            run(["shutdown", "-c"], 30)
+            continue
+        if "svc_state_off" in c:
+            svc, en, act = c["svc_state_off"]
+            if en == "enabled":
+                run(["systemctl", "enable", svc], 30)
+            if act == "active":
+                run(["systemctl", "start", svc], 60)
+            continue
+        if "sysctl_only" in c:
+            for k, v in c["sysctl_only"].items():
+                run(["sysctl", "-q", "-w", "%s=%s" % (k, v)], 10)
+            continue
         if "virtualmin_redirect" in c:
             run(["virtualmin", "delete-redirect", "--domain", c["virtualmin_redirect"], "--path", "/"], 60)
             continue
@@ -222,6 +276,8 @@ def reload_after(kind):
             run(["systemctl", "reload", "bind9"], 30)
     elif kind in ("f2b-collabora", "f2b-mail"):
         run(["fail2ban-client", "reload"], 60)
+    elif kind in ("apache-harden", "web-headers"):
+        run(["systemctl", "reload", "apache2"], 60)
     elif kind == "php-ini":
         for svc in glob.glob("/lib/systemd/system/php*-fpm.service") + glob.glob("/usr/lib/systemd/system/php*-fpm.service"):
             run(["systemctl", "reload", os.path.basename(svc)], 30)
@@ -981,17 +1037,21 @@ def do_php_ini(target, fdir, changes):
             or re.fullmatch(r"/home/[A-Za-z0-9._-]+/(domains/[A-Za-z0-9.-]+/)?etc/php[0-9.]*/php\.ini", p)):
         raise Refuse("Keine php.ini an einem bekannten Ort: %s" % target)
     txt = read(p)
-    want = {"session.cookie_httponly": "1", "expose_php": "Off"}
+    want = {"session.cookie_httponly": "1", "expose_php": "Off", "display_errors": "Off", "allow_url_include": "Off"}
+    only_if_on = ("display_errors", "allow_url_include")    # fehlen sie, gilt ohnehin Off
+    on = ("on", "1", "true", "yes", "stdout", "stderr")
     lines, seen, diff = txt.splitlines(keepends=True), set(), []
     for i, l in enumerate(lines):
-        m = re.match(r"^\s*;?\s*(session\.cookie_httponly|expose_php)\s*=\s*(.*?)\s*$", l)
+        m = re.match(r"^\s*;?\s*(session\.cookie_httponly|expose_php|display_errors|allow_url_include)\s*=\s*(.*?)\s*$", l)
         if m and m.group(1) not in seen and not l.lstrip().startswith(";"):
             k = m.group(1)
             seen.add(k)
-            if m.group(2).lower() not in (want[k].lower(), "true" if want[k] == "1" else "x"):
+            v = m.group(2).split(";")[0].strip().strip('"').lower()
+            bad = (v in on) if k in only_if_on else v not in (want[k].lower(), "true" if want[k] == "1" else "x")
+            if bad:
                 lines[i] = "%s = %s\n" % (k, want[k])
                 diff.append("%s: %s → %s" % (k, m.group(2) or "(leer)", want[k]))
-    add = [k for k in want if k not in seen]
+    add = [k for k in want if k not in seen and k not in only_if_on]
     if not diff and not add:
         return "Werte sind bereits gesetzt – nichts zu tun.", []
     backup(fdir, p, changes)
@@ -1044,6 +1104,499 @@ def do_sticky(target, fdir, changes):
     return "Sticky-Bit für %s gesetzt (%o → %o)" % (p, m, m | 0o1000), ["chmod +t " + p]
 
 
+# ------------------------------------------------------------------ Runde 2 ---
+def curl_get(url, limit=16384):
+    """Status und Anfang des Inhalts einer Adresse (ohne Weiterleitungen, Zertifikat wird geprüft)."""
+    rc, out = run(["curl", "-s", "--max-time", "20", "-r", "0-%d" % limit, "-w", "\n%{http_code}", url], 30)
+    body, _, code = out.rpartition("\n")
+    return (int(code) if code.isdigit() else None), body
+
+
+def apache_vhosts(domain):
+    """VirtualHost-Blöcke einer Domain: (Datei, erste Zeile, letzte Zeile, DocumentRoot, Port)."""
+    res = []
+    for f in sorted(set(os.path.realpath(x) for x in glob.glob("/etc/apache2/sites-enabled/*.conf"))):
+        lines = read(f).splitlines()
+        start = None
+        for i, l in enumerate(lines):
+            m = re.match(r"(?i)^\s*<VirtualHost\s+[^>]*:(\d+)\s*>", l)
+            if m:
+                start, port, names, dr = i, m.group(1), [], ""
+                continue
+            if start is None:
+                continue
+            m = re.match(r"(?i)^\s*Server(Name|Alias)\s+(.+)$", l)
+            if m:
+                names += [n.lower() for n in m.group(2).split()]
+            m = re.match(r"(?i)^\s*DocumentRoot\s+\"?([^\"\s]+)", l)
+            if m:
+                dr = m.group(1)
+            if re.match(r"(?i)^\s*</VirtualHost>", l):
+                if domain.lower() in names:
+                    res.append((f, start, i, dr, port))
+                start = None
+    return res
+
+
+def url_path_for(domain, path):
+    """Webpfad eines Ordners auf der Website (über das DocumentRoot der Domain), sonst None."""
+    p = os.path.realpath(path)
+    for _, _, _, dr, _ in apache_vhosts(domain):
+        r = os.path.realpath(dr) if dr else ""
+        if r and (p == r or p.startswith(r + "/")):
+            return p[len(r):] + "/"
+    return None
+
+
+def apache_reload_checked():
+    rc, out = run(["apache2ctl", "configtest"], 60)
+    if rc != 0:
+        raise Refuse("Apache meldet einen Fehler in der Konfiguration – zurückgenommen: %s" % out[-300:])
+    run(["systemctl", "reload", "apache2"], 60)
+
+
+def wp_owner(root):
+    st = os.stat(root)
+    if st.st_uid == 0:
+        raise Refuse("Der WordPress-Ordner gehört root – wp-cli soll als Website-Benutzer laufen.")
+    try:
+        return pwd.getpwuid(st.st_uid).pw_name
+    except KeyError:
+        raise Refuse("Besitzer des WordPress-Ordners unbekannt")
+
+
+def do_wp_update(target, fdir, changes):
+    """Plugins und Themes mit Updates aus dem WordPress-Verzeichnis aktualisieren – vorher Ordner und Datenbank sichern."""
+    root = wp_root_of(safe_path(target))
+    wp = shutil.which("wp")
+    if not wp:
+        raise Refuse("wp-cli ist nicht installiert (https://wp-cli.org) – bitte im WordPress-Backend aktualisieren.")
+    user = wp_owner(root)
+    php = php_cli_for(user)
+    home = pwd.getpwnam(user).pw_dir
+
+    def wpc(*args, timeout=300):
+        return run(["runuser", "-u", user, "--", "env", "HOME=" + home, php, wp, "--path=" + root, "--no-color"] + list(args), timeout)
+    todo = {}
+    for kind in ("plugin", "theme"):
+        rc, out = wpc(kind, "list", "--update=available", "--field=name", "--skip-plugins", "--skip-themes", timeout=180)
+        if rc != 0:
+            raise Refuse("wp-cli konnte die %ss nicht auflisten: %s" % (kind, out[-300:]))
+        todo[kind] = [n.strip() for n in out.splitlines() if re.fullmatch(r"[A-Za-z0-9._-]{1,100}", n.strip())]
+    if not todo["plugin"] and not todo["theme"]:
+        return "Alle Plugins und Themes sind aktuell (oder ihre Updates kommen nicht aus dem WordPress-Verzeichnis) – nichts zu tun.", []
+    # Sicherung: Datenbank (zum Zurückspielen von Hand) und die betroffenen Ordner
+    os.makedirs(fdir, mode=0o700, exist_ok=True)
+    dump = os.path.join(fdir, "datenbank.sql")
+    # Abzug zuerst in einen privaten Ordner des Website-Benutzers außerhalb des Webordners (dort darf er schreiben)
+    tdir = tempfile.mkdtemp(prefix="ubusec-wpdb-")
+    os.chown(tdir, pwd.getpwnam(user).pw_uid, -1)
+    os.chmod(tdir, 0o700)
+    tmpd = os.path.join(tdir, "db.sql")
+    try:
+        rc, out = wpc("db", "export", tmpd, "--skip-plugins", "--skip-themes", timeout=900)
+        if rc != 0 or not os.path.isfile(tmpd):
+            raise Refuse("Die Datenbank ließ sich nicht sichern – nichts geändert: %s" % out[-300:])
+        shutil.move(tmpd, dump)
+    finally:
+        shutil.rmtree(tdir, ignore_errors=True)
+    os.chown(dump, 0, 0)
+    os.chmod(dump, 0o600)
+    content = os.path.join(root, "wp-content")
+    for kind in ("plugin", "theme"):
+        for slug in todo[kind]:
+            src = os.path.join(content, kind + "s", slug)
+            if not os.path.exists(src):
+                continue
+            dst = os.path.join(fdir, "orig-" + kind + "s", slug)
+            os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
+            rc, out = run(["cp", "-a", src, dst], 600)       # cp -a: Besitzer, Rechte und Zeiten bleiben erhalten
+            if rc != 0:
+                raise Refuse("Sicherung von %s fehlgeschlagen – nichts geändert: %s" % (src, out[-200:]))
+            changes.append({"tree": src, "tree_backup": dst})
+    lines = []
+    for kind in ("plugin", "theme"):
+        if not todo[kind]:
+            continue
+        rc, out = wpc(kind, "update", *todo[kind], timeout=900)
+        ok = False
+        for l in out.splitlines():
+            l = l.strip()
+            if l.startswith("|") and re.search(r"\|\s*(Updated|Error)\s*\|", l):
+                lines.append(kind.capitalize() + " " + " ".join(x.strip() for x in l.strip("|").split("|")))
+            elif l.startswith(("Success", "Error", "Warning")):
+                lines.append(l)
+                ok = ok or l.startswith("Success")
+        if rc != 0 and not ok:
+            raise Refuse("wp-cli meldet einen Fehler beim Aktualisieren – alte Fassungen wiederhergestellt: %s" % out[-300:])
+    changes.append({"note": "db", "dump": dump})
+    n = len(todo["plugin"]) + len(todo["theme"])
+    return ("%d %s aktualisiert (%s). Gesichert: die alten Ordner und die Datenbank (%s)." %
+            (n, "Erweiterung" if n == 1 else "Erweiterungen", ", ".join(todo["plugin"] + todo["theme"]), dump)), lines
+
+
+WPINC_BLOCK = ('# ubusec: PHP-Dateien in wp-includes nicht direkt aufrufbar (WordPress-Härtungsanleitung)\n'
+               '<IfModule mod_rewrite.c>\n  RewriteEngine On\n  RewriteRule ^wp-admin/includes/ - [F,L]\n'
+               '  RewriteRule !^wp-includes/ - [S=3]\n  RewriteRule ^wp-includes/[^/]+\\.php$ - [F,L]\n'
+               '  RewriteRule ^wp-includes/js/tinymce/langs/.+\\.php - [F,L]\n  RewriteRule ^wp-includes/theme-compat/ - [F,L]\n'
+               '</IfModule>\n\n')
+
+
+def do_wp_includes(target, fdir, changes):
+    root = wp_root_of(safe_path(target))
+    if os.path.isfile(os.path.join(root, "wp-includes", "ms-files.php")) and \
+            re.search(r"define\(\s*['\"]MULTISITE['\"]\s*,\s*true", read(os.path.join(root, "wp-config.php")), re.I):
+        raise Refuse("WordPress-Multisite: die Sperre kann ms-files.php blockieren – bitte von Hand entscheiden.")
+    ht = os.path.join(root, ".htaccess")
+    txt = read(ht)
+    if "wp-includes/[^/]+" in txt:
+        return "Die Sperre steht bereits in der .htaccess – nichts zu tun.", []
+    backup(fdir, ht, changes)
+    write_like(ht, WPINC_BLOCK + txt, ref_dir_owner=root)
+    return "%s: Sperre ganz oben eingefügt (vor dem Block von WordPress)" % ht, ["+ " + l for l in WPINC_BLOCK.strip().splitlines()]
+
+
+def verify_blocked(domain, rel, what):
+    """Nach einer .htaccess-Sperre prüfen, ob Apache sie beachtet (AllowOverride)."""
+    if not domain or rel is None:
+        return ""
+    time.sleep(1)
+    code, body = curl_get("https://%s%s" % (domain, rel))
+    if code is not None and code < 400 and what(code, body):
+        raise Refuse("Apache beachtet die .htaccess in diesem Ordner nicht (AllowOverride) – zurückgenommen. "
+                     "Bitte die Sperre in der Apache-Konfiguration der Domain eintragen.")
+    return " Geprüft: https://%s%s antwortet jetzt mit %s." % (domain, rel, code)
+
+
+DOMAIN_ARG = {"v": ""}
+
+
+def do_wp_includes_checked(target, fdir, changes):
+    msg, lines = do_wp_includes(target, fdir, changes)
+    if changes:
+        root = wp_root_of(safe_path(target))
+        rel = url_path_for(DOMAIN_ARG["v"], root) if DOMAIN_ARG["v"] else None
+        msg += verify_blocked(DOMAIN_ARG["v"], (rel or "/") + "wp-includes/version.php" if rel else None,
+                              lambda c, b: c == 200 and "<html" not in b.lower())
+    return msg, lines
+
+
+NOINDEX_LINE = "# ubusec: keine Verzeichnisauflistung\nOptions -Indexes\n"
+
+
+def do_no_index(target, fdir, changes):
+    d = safe_path(target)
+    if not os.path.isdir(d):
+        raise Refuse("Kein Ordner: %s" % d)
+    ht = os.path.join(d, ".htaccess")
+    txt = read(ht)
+    if re.search(r"(?mi)^\s*Options\s+.*-Indexes", txt):
+        return "In der .htaccess steht bereits „Options -Indexes“ – nichts zu tun.", []
+    backup(fdir, ht, changes)
+    write_like(ht, NOINDEX_LINE + ("\n" + txt if txt else ""), ref_dir_owner=d)
+    msg = "%s: „Options -Indexes“ eingetragen" % ht
+    dom = DOMAIN_ARG["v"]
+    rel = url_path_for(dom, d) if dom else None
+    msg += verify_blocked(dom, rel, lambda c, b: "<title>Index of" in b)
+    return msg, ["+ Options -Indexes"]
+
+
+def do_rc_installer(target, fdir, changes):
+    p = safe_path(target)
+    if not p.endswith("/config/config.inc.php") or not os.path.isfile(os.path.join(os.path.dirname(os.path.dirname(p)), "program/include/iniset.php")):
+        raise Refuse("Keine Roundcube-Konfiguration")
+    txt = read(p)
+    new = re.sub(r"(\$config\['enable_installer'\]\s*=\s*)true", r"\1false", txt)
+    if new == txt:
+        return "Der Installer ist in der Konfiguration bereits abgeschaltet – nichts zu tun.", []
+    backup(fdir, p, changes)
+    write_like(p, new)
+    if shutil.which("php") and run(["php", "-l", p], 30)[0] != 0:
+        raise Refuse("PHP meldet nach der Änderung einen Syntaxfehler – zurückgenommen.")
+    return "%s: enable_installer = false" % p, ["$config['enable_installer'] = false;"]
+
+
+def do_rc_logs(target, fdir, changes):
+    d = safe_path(target)
+    if not d.endswith("/logs") or not os.path.isfile(os.path.join(os.path.dirname(d), "program/include/iniset.php")):
+        raise Refuse("Kein Protokollordner von Roundcube")
+    ht = os.path.join(d, ".htaccess")
+    txt = read(ht)
+    if re.search(r"(?mi)^\s*(Require\s+all\s+denied|Deny\s+from\s+all)", txt):
+        msg = "In %s ist der Zugriff schon gesperrt." % ht
+    else:
+        backup(fdir, ht, changes)
+        write_like(ht, "# ubusec: Protokolle nicht über das Web ausliefern\nRequire all denied\n" + txt, ref_dir_owner=d)
+        msg = "%s: Zugriff gesperrt" % ht
+    dom = DOMAIN_ARG["v"]
+    rel = url_path_for(dom, d) if dom else None
+    if changes:
+        msg += verify_blocked(dom, (rel + "errors.log") if rel else None, lambda c, b: c == 200 and "<html" not in b.lower())
+    elif rel:
+        code, _ = curl_get("https://%s%serrors.log" % (dom, rel))
+        if code == 200:
+            raise Refuse("Die Sperre steht schon in %s, Apache beachtet sie aber nicht (AllowOverride) – bitte in der "
+                         "Apache-Konfiguration der Domain sperren." % ht)
+    return msg, ["+ Require all denied"] if changes else []
+
+
+APACHE_HARDEN = "/etc/apache2/conf-available/zz-ubusec-hardening.conf"
+
+
+def do_apache_harden(target, fdir, changes):
+    if target != "apache" or not os.path.isdir("/etc/apache2/conf-available"):
+        raise Refuse("Kein Apache unter /etc/apache2")
+    body = ("# ubusec: keine Versionsdetails, keine TRACE-Methode (Rückgängig über die Weboberfläche)\n"
+            "ServerTokens Prod\nServerSignature Off\nTraceEnable Off\n")
+    if read(APACHE_HARDEN) == body and os.path.exists("/etc/apache2/conf-enabled/zz-ubusec-hardening.conf"):
+        return "Die Einstellungen sind bereits aktiv – nichts zu tun.", []
+    backup(fdir, APACHE_HARDEN, changes)
+    link = "/etc/apache2/conf-enabled/zz-ubusec-hardening.conf"
+    changes.append({"symlink": link, "existed": os.path.lexists(link)})
+    with open(APACHE_HARDEN, "w", encoding="utf-8") as f:
+        f.write(body)
+    os.chmod(APACHE_HARDEN, 0o644)
+    if not os.path.lexists(link):
+        os.symlink("../conf-available/zz-ubusec-hardening.conf", link)
+    apache_reload_checked()
+    return "%s angelegt und eingeschaltet (wird nach security.conf geladen und gilt damit)." % APACHE_HARDEN, \
+        ["ServerTokens Prod", "ServerSignature Off", "TraceEnable Off"]
+
+
+HEADERS_FILE = "/etc/apache2/ubusec-headers.conf"
+HEADERS_FRAME_FILE = "/etc/apache2/ubusec-headers-frame.conf"
+HEADERS_BODY = ("# ubusec: Sicherheits-Header (eingebunden in die VirtualHosts einzelner Domains)\n"
+                "<IfModule mod_headers.c>\n"
+                "  Header always set Strict-Transport-Security \"max-age=31536000\" \"expr=%{HTTPS} == 'on'\"\n"
+                "  Header always set X-Content-Type-Options \"nosniff\"\n"
+                "  Header always set Referrer-Policy \"strict-origin-when-cross-origin\"\n"
+                "</IfModule>\n")
+HEADERS_FRAME_BODY = ("# ubusec: Einbettung nur durch die eigene Website\n"
+                      "<IfModule mod_headers.c>\n  Header always set X-Frame-Options \"SAMEORIGIN\"\n</IfModule>\n")
+
+
+def do_web_headers(target, fdir, changes):
+    dom = target.lower()
+    if not DOMAIN_RX.fullmatch(dom):
+        raise Refuse("Kein gültiger Domainname")
+    if run(["apache2ctl", "-M"], 30)[1].find("headers_module") < 0:
+        raise Refuse("Das Apache-Modul headers ist nicht eingeschaltet (a2enmod headers) – bitte zuerst von Hand einschalten.")
+    blocks = apache_vhosts(dom)
+    if not blocks:
+        raise Refuse("Keine Apache-Konfiguration für %s gefunden (sites-enabled)." % dom)
+    # gemeinsame Dateien für alle Domains: werden beim Zurücknehmen einer Domain nicht entfernt (andere binden sie ein)
+    for f, body in ((HEADERS_FILE, HEADERS_BODY), (HEADERS_FRAME_FILE, HEADERS_FRAME_BODY)):
+        if read(f) != body:
+            with open(f, "w", encoding="utf-8") as fh:
+                fh.write(body)
+            os.chmod(f, 0o644)
+    done, lines = [], []
+    for f in sorted(set(b[0] for b in blocks)):
+        txt = read(f).splitlines(keepends=True)
+        mine = sorted([b for b in blocks if b[0] == f], key=lambda b: -b[2])
+        changed = False
+        for _, s, e, _, port in mine:
+            block = "".join(txt[s:e + 1])
+            if "ubusec-headers" in block:
+                continue
+            # Collabora/Office-Proxy und Seiten, die bewusst eingebettet werden: keine X-Frame-Options
+            embed = re.search(r"(?i)(:9980|coolwsd|loolwsd|/cool\b|/browser\b|onlyoffice)", block)
+            ins = "    Include %s\n" % HEADERS_FILE + ("" if embed else "    Include %s\n" % HEADERS_FRAME_FILE)
+            txt.insert(e, "    # ubusec: Sicherheits-Header\n" + ins)
+            changed = True
+            lines.append("%s (Port %s): Include %s%s" % (f, port, HEADERS_FILE, "" if embed else " + X-Frame-Options"))
+        if changed:
+            backup(fdir, f, changes)
+            write_like(f, "".join(txt))
+            done.append(f)
+    if not done:
+        return "Die Header sind für %s bereits eingebunden – nichts zu tun." % dom, []
+    apache_reload_checked()
+    return ("Sicherheits-Header für %s eingebunden: HSTS (1 Jahr), nosniff, Referrer-Policy%s. Eigene Header von Anwendungen "
+            "(z. B. Nextcloud) haben weiterhin Vorrang." % (dom, "" if all("X-Frame" not in l for l in lines) else ", X-Frame-Options")), lines
+
+
+def do_le_renew(target, fdir, changes):
+    dom = target.lower()
+    if not DOMAIN_RX.fullmatch(dom):
+        raise Refuse("Kein gültiger Domainname")
+    if shutil.which("virtualmin"):
+        rc, out = run(["virtualmin", "list-domains", "--name-only"], 60)
+        if dom in out.split():
+            rc, out = run(["virtualmin", "generate-letsencrypt-cert", "--domain", dom], 600)
+            if rc != 0:
+                raise Refuse("Virtualmin konnte kein neues Zertifikat holen: %s" % out[-400:])
+            changes.append({"note": "le"})
+            return "Neues Let's-Encrypt-Zertifikat für %s über Virtualmin geholt und eingebunden." % dom, out.splitlines()[-5:]
+    if shutil.which("certbot") and os.path.isfile("/etc/letsencrypt/renewal/%s.conf" % dom):
+        rc, out = run(["certbot", "renew", "--cert-name", dom, "--force-renewal", "--non-interactive"], 600)
+        if rc != 0:
+            raise Refuse("certbot konnte das Zertifikat nicht erneuern: %s" % out[-400:])
+        run(["systemctl", "reload", "apache2"], 60)
+        changes.append({"note": "le"})
+        return "Zertifikat für %s mit certbot erneuert." % dom, out.splitlines()[-5:]
+    raise Refuse("%s ist weder eine Virtualmin-Domain noch ein certbot-Zertifikat – bitte von Hand erneuern." % dom)
+
+
+def do_vmin_spam(target, fdir, changes):
+    dom = target.lower()
+    if not DOMAIN_RX.fullmatch(dom) or not shutil.which("virtualmin"):
+        raise Refuse("Nur mit Virtualmin und einem gültigen Domainnamen")
+    rc, out = run(["virtualmin", "enable-feature", "--domain", dom, "--spam"], 300)
+    if rc != 0:
+        raise Refuse("Virtualmin: %s" % out[-300:])
+    changes.append({"vmin_feature": [dom, "--spam"]})
+    return "Spamfilter für %s in Virtualmin eingeschaltet." % dom, out.splitlines()[-3:]
+
+
+def mysql_base():
+    if run(["mysql", "-N", "-B", "-e", "SELECT 1"], 20)[0] == 0:
+        return ["mysql", "-N", "-B"]
+    if os.path.exists("/etc/mysql/debian.cnf") and run(["mysql", "--defaults-file=/etc/mysql/debian.cnf", "-N", "-B", "-e", "SELECT 1"], 20)[0] == 0:
+        return ["mysql", "--defaults-file=/etc/mysql/debian.cnf", "-N", "-B"]
+    raise Refuse("Kein Zugriff auf MySQL/MariaDB als root")
+
+
+def do_mysql_clean(target, fdir, changes):
+    if target != "mysql" or not shutil.which("mysql"):
+        raise Refuse("MySQL/MariaDB ist nicht installiert")
+    base = mysql_base()
+    undo, lines = [], []
+    rc, out = run(base + ["-e", "SELECT host FROM mysql.user WHERE user=''"], 30)
+    hosts = [h for h in out.splitlines() if rc == 0 and re.fullmatch(r"[A-Za-z0-9.%_:-]{1,255}", h)]
+    rc, tdb = run(base + ["-e", "SHOW DATABASES LIKE 'test'"], 20)
+    has_test = rc == 0 and tdb.strip() == "test"
+    if has_test:
+        rc, n = run(base + ["-e", "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='test'"], 20)
+        if rc != 0 or n.strip() != "0":
+            raise Refuse("Die Datenbank „test“ enthält Tabellen – sie wird offenbar benutzt. Bitte von Hand prüfen.")
+    if not hosts and not has_test:
+        return "Keine anonymen Benutzer und keine Testdatenbank – nichts zu tun.", []
+    for h in hosts:
+        rc, cu = run(base + ["-e", "SHOW CREATE USER ''@'%s'" % h], 20)
+        rc2, gr = run(base + ["-e", "SHOW GRANTS FOR ''@'%s'" % h], 20)
+        if rc == 0:
+            undo.append(cu.strip().rstrip(";") + ";")
+        if rc2 == 0:
+            undo += [g.strip().rstrip(";") + ";" for g in gr.splitlines() if g.strip().upper().startswith("GRANT")]
+    if has_test:
+        undo.insert(0, "CREATE DATABASE IF NOT EXISTS `test`;")
+    sqlf = os.path.join(fdir, "mysql-wiederherstellen.sql")
+    with open(sqlf, "w", encoding="utf-8") as f:
+        f.write("\n".join(undo) + "\nFLUSH PRIVILEGES;\n")
+    os.chmod(sqlf, 0o600)
+    changes.append({"mysql_restore": sqlf})
+    stmts = ["DROP USER IF EXISTS ''@'%s'" % h for h in hosts]
+    if has_test:
+        stmts += ["DROP DATABASE IF EXISTS `test`"]
+    stmts += ["DELETE FROM mysql.db WHERE Db='test' OR Db='test\\\\_%'", "FLUSH PRIVILEGES"]
+    rc, out = run(base + ["-e", "; ".join(stmts)], 60)
+    if rc != 0:
+        raise Refuse("MySQL meldet einen Fehler: %s" % out[-300:])
+    lines += ["entfernt: anonymer Benutzer ''@'%s'" % h for h in hosts]
+    if has_test:
+        lines.append("entfernt: leere Datenbank test (und die Zugriffsrechte auf test/test_*)")
+    return "MySQL/MariaDB aufgeräumt wie mit mysql_secure_installation.", lines
+
+
+def do_keys_chmod(target, fdir, changes):
+    p = os.path.realpath(target)
+    if not re.fullmatch(r"/(root|home/[A-Za-z0-9._-]+)/\.ssh/authorized_keys[A-Za-z0-9._-]*", p) or not os.path.isfile(p):
+        raise Refuse("Keine authorized_keys-Datei: %s" % target)
+    old = stat.S_IMODE(os.stat(p).st_mode)
+    if not old & 0o022:
+        return "Die Datei ist nicht mehr für andere beschreibbar (%o) – nichts zu tun." % old, []
+    changes.append({"file": p, "chmod_only": True, "mode": old})
+    os.chmod(p, 0o600)
+    return "Rechte von %s: %o → 600 (nur der Besitzer darf lesen und schreiben)" % (p, old), []
+
+
+def do_apt_security(target, fdir, changes):
+    if target != "apt":
+        raise Refuse("Falsches Ziel")
+    uu = shutil.which("unattended-upgrade")
+    if not uu:
+        raise Refuse("unattended-upgrades ist nicht installiert – bitte zuerst „Automatische Sicherheitsupdates einschalten“.")
+    run(["apt-get", "update", "-q"], 300)
+    rc, out = run([uu, "-v"], 1500)
+    changes.append({"note": "apt"})
+    inst = re.findall(r"(?m)^Packages that will be upgraded:\s*(.+)$", out)
+    lines = (["installiert: " + inst[-1]] if inst else []) + [l for l in out.splitlines() if re.search(r"(?i)error|fehler|lock", l)][-5:]
+    if rc != 0:
+        raise Refuse("unattended-upgrade meldet einen Fehler (Protokoll: /var/log/unattended-upgrades/): %s" % out[-300:])
+    return ("Sicherheitsupdates eingespielt%s. Falls ein Neustart nötig ist, meldet ubusec das beim nächsten Scan." %
+            ("" if inst else " (keine ausstehenden Pakete gefunden)")), lines
+
+
+def do_reboot_plan(target, fdir, changes):
+    if target != "reboot":
+        raise Refuse("Falsches Ziel")
+    if os.path.exists("/run/systemd/shutdown/scheduled"):
+        return "Es ist bereits ein Neustart geplant (abbrechen: sudo shutdown -c).", []
+    rc, out = run(["shutdown", "-r", "04:30", "ubusec: geplanter Neustart nach Updates"], 30)
+    if rc != 0:
+        raise Refuse("shutdown: %s" % out[-200:])
+    changes.append({"shutdown_planned": True})
+    return "Neustart für 04:30 Uhr geplant (nächste Gelegenheit). Abbrechen: hier „Rückgängig machen“ oder sudo shutdown -c.", \
+        [out] if out else []
+
+
+APPORT_DEFAULT = "/etc/default/apport"
+
+
+def do_apport_off(target, fdir, changes):
+    if target != "apport":
+        raise Refuse("Falsches Ziel")
+    lines = []
+    txt = read(APPORT_DEFAULT)
+    if txt and not re.search(r"(?m)^enabled=0", txt):
+        backup(fdir, APPORT_DEFAULT, changes)
+        new = re.sub(r"(?m)^enabled=.*$", "enabled=0", txt) if re.search(r"(?m)^enabled=", txt) else txt + "enabled=0\n"
+        write_like(APPORT_DEFAULT, new)
+        lines.append("%s: enabled=0" % APPORT_DEFAULT)
+    for svc in ("apport.service", "apport-autoreport.path", "apport-forward.socket"):
+        en = run(["systemctl", "is-enabled", svc], 10)[1].strip()
+        act = run(["systemctl", "is-active", svc], 10)[1].strip()
+        if en in ("enabled", "static") or act == "active":
+            changes.append({"svc_state_off": [svc, en, act]})
+            run(["systemctl", "disable", "--now", svc], 60)
+            lines.append("%s abgeschaltet" % svc)
+    rc, cur = run(["sysctl", "-n", "fs.suid_dumpable"], 10)
+    if rc == 0 and cur.strip() != "0":
+        changes.append({"sysctl_only": {"fs.suid_dumpable": cur.strip()}})
+        run(["sysctl", "-q", "-w", "fs.suid_dumpable=0"], 10)
+        lines.append("fs.suid_dumpable: %s → 0" % cur.strip())
+    if not lines:
+        return "apport ist bereits abgeschaltet – nichts zu tun.", []
+    return "apport (automatische Absturzberichte) abgeschaltet; fs.suid_dumpable bleibt jetzt auf 0.", lines
+
+
+PROTO_FILE = "/etc/modprobe.d/ubusec-protokolle.conf"
+
+
+def do_proto_block(target, fdir, changes):
+    if target != "kernel-modules":
+        raise Refuse("Falsches Ziel")
+    want = []
+    for p in ("dccp", "sctp", "rds", "tipc"):
+        rc, out = run(["modprobe", "-n", "-v", p], 20)
+        if rc == 0 and "/bin/false" not in out and "/bin/true" not in out and "builtin" not in out:
+            want.append(p)
+    if not want:
+        return "Die Protokolle sind bereits gesperrt oder gar nicht vorhanden – nichts zu tun.", []
+    loaded = [p for p in want if os.path.isdir("/sys/module/" + p)]
+    backup(fdir, PROTO_FILE, changes)
+    body = "# ubusec: selten genutzte Netzwerkprotokolle nicht automatisch laden (Lynis NETW-3200)\n" + \
+        "".join("install %s /bin/false\nblacklist %s\n" % (p, p) for p in sorted(set(want) | set(re.findall(r"(?m)^install (\w+)", read(PROTO_FILE)))))
+    with open(PROTO_FILE, "w", encoding="utf-8") as f:
+        f.write(body)
+    os.chmod(PROTO_FILE, 0o644)
+    msg = "Gesperrt: %s (%s)." % (", ".join(want), PROTO_FILE)
+    if loaded:
+        msg += " Bereits geladen und erst nach dem nächsten Neustart weg: %s." % ", ".join(loaded)
+    return msg, ["install %s /bin/false" % p for p in want]
+
+
 ACTIONS = {"wp-chmod": do_wp_chmod, "sticky": do_sticky, "wp-fileedit": do_wp_fileedit, "wp-uploads": do_wp_uploads,
            "wp-archive-block": do_wp_archive_block,
            "wp-xmlrpc": do_wp_xmlrpc, "svc-rpcbind": do_svc_rpcbind, "sysctl": do_sysctl, "ssh-safe": do_ssh_safe,
@@ -1054,10 +1607,15 @@ ACTIONS = {"wp-chmod": do_wp_chmod, "sticky": do_sticky, "wp-fileedit": do_wp_fi
            "nc-debug": do_nc_debug, "https-redirect": do_https_redirect, "postfix-tls": do_postfix_tls,
            "postfix-rbl": do_postfix_rbl, "f2b-collabora": do_f2b_collabora, "f2b-mail": do_f2b_mail,
            "unattended": do_unattended, "freshclam": do_freshclam, "svc-restart": do_svc_restart,
-           "proc-restart": do_proc_restart}
-NO_UNDO = {"svc-restart", "proc-restart"}
+           "proc-restart": do_proc_restart, "wp-update": do_wp_update, "wp-includes": do_wp_includes_checked,
+           "no-index": do_no_index, "rc-installer": do_rc_installer, "rc-logs": do_rc_logs, "apache-harden": do_apache_harden,
+           "web-headers": do_web_headers, "le-renew": do_le_renew, "vmin-spam": do_vmin_spam, "mysql-clean": do_mysql_clean,
+           "keys-chmod": do_keys_chmod, "apt-security": do_apt_security, "reboot-plan": do_reboot_plan,
+           "apport-off": do_apport_off, "proto-block": do_proto_block}
+NO_UNDO = {"svc-restart", "proc-restart", "apt-security", "le-renew"}
 WEB_ACTIONS = {"wp-fileedit", "wp-uploads", "wp-archive-block", "wp-xmlrpc", "wp-chmod", "php-ini", "quarantine", "wp-cron",
-               "wp-cache", "wp-debug", "wp-salts", "wp-author", "cfg-chmod", "nc-perms", "nc-debug", "https-redirect"}
+               "wp-cache", "wp-debug", "wp-salts", "wp-author", "cfg-chmod", "nc-perms", "nc-debug", "https-redirect",
+               "wp-update", "wp-includes", "no-index", "rc-installer", "rc-logs", "web-headers", "apache-harden"}
 
 
 def save(out, doc):
@@ -1083,8 +1641,9 @@ def main():
     os.makedirs(fdir, mode=0o700, exist_ok=True)
     meta_p = os.path.join(fdir, "meta.json")
 
+    DOMAIN_ARG["v"] = domain
     if op == "undo" and kind in NO_UNDO:
-        save(out, {"kind": kind, "status": "nothing", "message": "Ein Neustart lässt sich nicht zurücknehmen.", "lines": []})
+        save(out, {"kind": kind, "status": "nothing", "message": "Das lässt sich nicht zurücknehmen.", "lines": []})
         return
     if op == "undo":
         try:

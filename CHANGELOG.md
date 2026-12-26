@@ -13,6 +13,33 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
     andere die neueste, bricht das Update ab. Während eines Scans ist es gesperrt.
   - Wer das Update angestoßen hat, steht im Protokoll (`UBUSEC AKTUALISIEREN`). ubusec aktualisiert sich weiterhin
     nie von selbst.
+- **15 weitere Korrekturen auf Knopfdruck** (jeweils mit Sicherung, Prüfung und „Rückgängig machen“, wo das möglich ist):
+  - **WordPress-Plugins und -Themes aktualisieren** – ein Knopf je Website, über wp-cli als Website-Benutzer. Vorher
+    sichert ubusec die betroffenen Plugin-/Theme-Ordner und die Datenbank (`wp db export`, landet direkt im
+    Sicherungsordner, nie im Webordner). Liefert die Website danach einen Serverfehler, kommen die alten Fassungen
+    sofort zurück; „Rückgängig machen“ stellt die Ordner wieder her. Premium-Erweiterungen ohne Eintrag im
+    WordPress-Verzeichnis bleiben fürs Backend.
+  - WordPress: PHP-Dateien in wp-includes sperren (Regeln der Härtungsanleitung; nicht bei Multisite).
+  - Verzeichnisauflistung abschalten (`Options -Indexes` im betroffenen Ordner).
+  - Roundcube: Installer in der Konfiguration abschalten; Protokollordner sperren.
+  - Diese .htaccess-Korrekturen prüfen danach mit einem Aufruf, ob Apache sie beachtet (AllowOverride) – sonst
+    nehmen sie sich selbst zurück und sagen, warum.
+  - Apache: ServerTokens Prod, ServerSignature Off, TraceEnable Off (`conf-available/zz-ubusec-hardening.conf`).
+  - Sicherheits-Header je Domain: HSTS (1 Jahr, ohne Subdomains), X-Content-Type-Options, Referrer-Policy und
+    X-Frame-Options – eingebunden in die VirtualHosts der gewählten Domain, nicht bei Collabora-/Office-Proxys.
+    Eigene Header von Anwendungen wie Nextcloud gelten weiter.
+  - PHP: der php.ini-Knopf schaltet jetzt auch `display_errors` und `allow_url_include` ab.
+  - Let's-Encrypt-Zertifikat erneuern (Virtualmin bzw. certbot).
+  - Spamfilter einer Domain in Virtualmin einschalten.
+  - MySQL/MariaDB: anonyme Benutzer und leere Testdatenbank entfernen (wie `mysql_secure_installation`;
+    eine benutzte Testdatenbank bleibt).
+  - authorized_keys auf 600 setzen.
+  - Ausstehende Sicherheitsupdates jetzt einspielen (unattended-upgrade).
+  - Neustart nach Updates für 04:30 planen („Rückgängig machen“ bricht ihn ab).
+  - apport abschalten; selten genutzte Netzwerkprotokolle (dccp, sctp, rds, tipc) sperren.
+- **Neue Prüfungen:** selten genutzte Netzwerkprotokolle nicht gesperrt (Lynis NETW-3200), apport aktiv (erklärt,
+  warum `fs.suid_dumpable` manchmal wieder auf 2 steht), Redis ohne Passwort (hoch, wenn von außen erreichbar).
+- Plugin- und Theme-Updates, Sicherheitsupdates und Zertifikate dürfen bis zu 30 Minuten laufen (statt 5).
 
 ## 1.6.7 – 2026-12-26
 

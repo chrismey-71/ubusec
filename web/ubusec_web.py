@@ -427,7 +427,50 @@ FIX_TEXT = {
                      "Ergänzt version \"none\"; im options-Block von /etc/bind/named.conf.options, prüft mit "
                      "named-checkconf und lädt BIND neu."),
     "php-ini": ("php.ini anpassen",
-                "Setzt in {t} session.cookie_httponly = 1 und expose_php = Off und lädt PHP-FPM neu."),
+                "Setzt in {t} session.cookie_httponly = 1 und expose_php = Off, schaltet display_errors und allow_url_include "
+                "ab, falls sie an sind, und lädt PHP-FPM neu."),
+    "wp-update": ("Plugins und Themes aktualisieren",
+                  "Aktualisiert mit wp-cli alle Plugins und Themes von {t}, für die es im WordPress-Verzeichnis ein Update gibt. "
+                  "Vorher sichert ubusec die betroffenen Ordner und die Datenbank. Liefert die Website danach einen "
+                  "Serverfehler, kommen die alten Fassungen sofort zurück. „Rückgängig machen“ stellt die Ordner wieder her; "
+                  "die gesicherte Datenbank liegt im Sicherungsordner zum Zurückspielen von Hand. Premium-Erweiterungen "
+                  "ohne Eintrag im Verzeichnis bitte im WordPress-Backend aktualisieren."),
+    "wp-includes": ("wp-includes sperren",
+                    "Trägt die Sperrregeln aus der WordPress-Härtungsanleitung ganz oben in {t}/.htaccess ein und prüft danach, "
+                    "ob /wp-includes/version.php gesperrt ist. Beachtet Apache die .htaccess nicht, wird nichts geändert."),
+    "no-index": ("Verzeichnisauflistung abschalten",
+                 "Trägt „Options -Indexes“ in {t}/.htaccess ein und prüft mit einem Aufruf, dass die Dateiliste weg ist."),
+    "rc-installer": ("Installer abschalten",
+                     "Setzt in {t} $config['enable_installer'] = false (mit PHP-Syntaxprüfung)."),
+    "rc-logs": ("Protokolle sperren",
+                "Legt in {t} eine .htaccess mit „Require all denied“ an und prüft, dass errors.log nicht mehr abrufbar ist."),
+    "apache-harden": ("Apache-Angaben verbergen",
+                      "Legt /etc/apache2/conf-available/zz-ubusec-hardening.conf mit ServerTokens Prod, ServerSignature Off "
+                      "und TraceEnable Off an, schaltet sie ein, prüft die Konfiguration und lädt Apache neu."),
+    "web-headers": ("Sicherheits-Header setzen",
+                    "Bindet in die VirtualHosts von {t} die Header HSTS (1 Jahr, ohne Subdomains), X-Content-Type-Options, "
+                    "Referrer-Policy und X-Frame-Options ein (Letzteres nicht bei Collabora-/Office-Proxys). Eigene Header "
+                    "von Anwendungen wie Nextcloud gelten weiter. Konfigurationstest vor dem Neuladen."),
+    "le-renew": ("Zertifikat erneuern",
+                 "Holt für {t} ein neues Let's-Encrypt-Zertifikat (über Virtualmin bzw. certbot) und bindet es ein."),
+    "vmin-spam": ("Spamfilter einschalten",
+                  "Schaltet in Virtualmin den Spamfilter für {t} ein. „Rückgängig machen“ schaltet ihn wieder aus."),
+    "mysql-clean": ("Datenbank aufräumen",
+                    "Entfernt anonyme Datenbank-Benutzer und die leere Testdatenbank „test“ – wie mysql_secure_installation. "
+                    "Enthält „test“ Tabellen, passiert nichts."),
+    "keys-chmod": ("Rechte korrigieren",
+                   "Setzt {t} auf 600: nur der Besitzer darf die Schlüsselliste lesen und ändern."),
+    "apt-security": ("Sicherheitsupdates jetzt einspielen",
+                     "Spielt die ausstehenden Sicherheitsupdates sofort mit unattended-upgrade ein (dauert einige Minuten). "
+                     "Lässt sich nicht zurücknehmen."),
+    "reboot-plan": ("Neustart für 04:30 planen",
+                    "Plant einen Neustart des Servers für die nächste 04:30 Uhr. „Rückgängig machen“ bricht ihn ab."),
+    "apport-off": ("apport abschalten",
+                   "Schaltet die automatischen Absturzberichte ab (/etc/default/apport, Dienst) und setzt fs.suid_dumpable "
+                   "auf 0."),
+    "proto-block": ("Protokolle sperren",
+                    "Sperrt dccp, sctp, rds und tipc in /etc/modprobe.d/ubusec-protokolle.conf, damit der Kernel sie nicht "
+                    "mehr automatisch lädt."),
     "quarantine": ("In die Sicherung verschieben",
                    "Verschiebt {t} aus dem Webverzeichnis in die Sicherung von ubusec. „Rückgängig machen“ legt die "
                    "Datei unverändert zurück."),
@@ -458,7 +501,7 @@ def fix_specs(f, report):
         fid = hashlib.sha256(("%s|%s" % (kind, target)).encode()).hexdigest()[:16]
         title, text = FIX_TEXT[kind]
         out.append({"kind": kind, "target": target, "domain": domain, "id": fid, "title": title,
-                    "text": text.format(t=target), "noundo": kind in ("svc-restart", "proc-restart")})
+                    "text": text.format(t=target), "noundo": kind in ("svc-restart", "proc-restart", "apt-security", "le-renew")})
     for d in det:
         m = re.match(r"^Befehl: sudo chmod 640 (/\S+/wp-config\.php)$", d)
         if m and "wp-config.php für alle" in msg:
@@ -501,9 +544,50 @@ def fix_specs(f, report):
         m = re.match(r"^([A-Za-z0-9.-]+)(?:/\S*)?: in (/\S+/wp-config\.php) – Cronjob für ", d)
         if m and "wp-cron" in msg:
             add("wp-cron", m.group(2), m.group(1))
+        m = re.match(r"^Befehl: sudo -u \S+ wp (?:plugin|theme) update \S+ --path=(/\S+)$", d)
+        if m and re.match(r"WordPress-(Plugins|Themes) mit verfügbaren Updates", msg) \
+                and not any(x["kind"] == "wp-update" and x["target"] == m.group(1) for x in out):
+            add("wp-update", m.group(1))
+        m = re.match(r"^wp-includes sperren in: (/\S+)$", d)
+        if m:
+            add("wp-includes", m.group(1))
+        m = re.match(r"^Konfiguration: (/\S+/config/config\.inc\.php)$", d)
+        if m and "Roundcube: Installer in der Konfiguration" in msg:
+            add("rc-installer", m.group(1))
+        m = re.match(r"^Protokollordner: (/\S+/logs) \(([A-Za-z0-9.-]+)\)$", d)
+        if m and "Roundcube: Protokolldateien" in msg:
+            add("rc-logs", m.group(1), m.group(2))
+        m = re.match(r"^([A-Za-z0-9.-]+\.[A-Za-z]{2,})(?: \(noch -?\d+ Tage\))?$", d)
+        if m and re.match(r"TLS-Zertifikat (läuft bald ab|abgelaufen)", msg):
+            add("le-renew", m.group(1), m.group(1))
+        if m and re.match(r"(HSTS-Header .*fehlt|HSTS gilt zu kurz|X-Content-Type-Options fehlt|Schutz vor Einbettung|Referrer-Policy fehlt)", msg) \
+                and not any(x["kind"] == "web-headers" and x["target"] == m.group(1) for x in out):
+            add("web-headers", m.group(1), m.group(1))
+        m = re.match(r"^([A-Za-z0-9.-]+\.[A-Za-z]{2,}) – ohne Spamfilter$", d)
+        if m and msg.startswith("Spamfilter nicht für alle Domains"):
+            add("vmin-spam", m.group(1), m.group(1))
         m = re.match(r"^([A-Za-z0-9.-]+)(?:/\S*)?: in (/\S+)/\.htaccess oberhalb", d)
         if m and "xmlrpc" in msg:
             add("wp-xmlrpc", m.group(2), m.group(1))
+    if mod == "apps" and re.match(r"PHP: (display_errors aktiv|allow_url_include aktiv)", msg):
+        for d in det:
+            if re.fullmatch(r"/(etc/php|home)/[A-Za-z0-9._/-]{1,200}/php\.ini", d):
+                add("php-ini", d)
+    if re.match(r"Apache(?: verrät Versionsdetails|: HTTP-Methode TRACE)", msg):
+        add("apache-harden", "apache")
+    if re.match(r"MySQL/MariaDB: (anonyme Benutzer vorhanden|Testdatenbank 'test' vorhanden)", msg):
+        add("mysql-clean", "mysql")
+    m = re.match(r"^authorized_keys für andere beschreibbar: (/\S+) \(\d+\)$", msg)
+    if m:
+        add("keys-chmod", m.group(1))
+    if mod == "updates" and re.match(r"^\d+ Sicherheitsupdates ausstehend$", msg):
+        add("apt-security", "apt")
+    if mod == "updates" and msg.startswith("Neustart erforderlich"):
+        add("reboot-plan", "reboot")
+    if mod == "config" and msg.startswith("Absturzberichte (apport) aktiv"):
+        add("apport-off", "apport")
+    if mod == "config" and msg.startswith("Selten genutzte Netzwerkprotokolle nicht gesperrt"):
+        add("proto-block", "kernel-modules")
     if mod == "firewall" and re.search(r"(^|\s|: )111/(tcp|udp)\(rpcbind\)", msg):
         add("svc-rpcbind", "rpcbind")
     if mod == "perms" and "Verzeichnisse für alle beschreibbar ohne Sticky-Bit" in msg:
@@ -559,14 +643,18 @@ def fix_specs(f, report):
         m = re.match(r"^(?:Datei|Ordner): (/\S+)$", d)
         if m and re.search(r"phpinfo|\.DS_Store|Roundcube: Installer", msg):
             add("quarantine", m.group(1))
+        elif m and msg.startswith("Verzeichnisauflistung aktiv") and d.startswith("Ordner: "):
+            add("no-index", m.group(1), last_host)
         elif m and "Archive in Plugin" in msg and "/wp-content/" in m.group(1):
             dd = os.path.dirname(m.group(1))
             if not any(x["kind"] == "wp-archive-block" and x["target"] == dd for x in out):
                 add("wp-archive-block", dd, last_host)
     for x in out:
         if not (re.fullmatch(r"/(home|var/www|srv|etc/php)/[A-Za-z0-9._/@+:-]{1,300}|rpcbind|kernel|sshd|postfix|bind|fail2ban|apt|"
-                             r"clamav|services|collabora:[a-z_][a-z0-9_-]{0,31}|[A-Za-z0-9@_.-]{1,80}\.service", x["target"])
-                or (x["kind"] == "https-redirect" and re.fullmatch(r"[A-Za-z0-9.-]{3,253}", x["target"]))
+                             r"clamav|services|apache|mysql|reboot|apport|kernel-modules|collabora:[a-z_][a-z0-9_-]{0,31}|"
+                             r"[A-Za-z0-9@_.-]{1,80}\.service", x["target"])
+                or (x["kind"] == "keys-chmod" and re.fullmatch(r"/(root|home/[A-Za-z0-9._-]+)/\.ssh/authorized_keys[A-Za-z0-9._-]*", x["target"]))
+                or (x["kind"] in ("https-redirect", "web-headers", "le-renew", "vmin-spam") and re.fullmatch(r"[A-Za-z0-9.-]{3,253}", x["target"]))
                 or (x["kind"] == "sticky" and re.fullmatch(r"/[A-Za-z0-9._/@+:-]{1,300}", x["target"]))):
             x["blocked"] = True   # Pfad mit Sonderzeichen – nur von Hand
     return [x for x in out if not x.get("blocked")]
