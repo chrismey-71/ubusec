@@ -12,6 +12,8 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
     auch die rkhunter- und AIDE-Datenbank). Die Seite listet die letzten Übernahmen (wann, was, von wem) und bietet
     „Zurücknehmen“; auf dem Server `sudo ubusec --accept-undo [BEREICH]`. Danach meldet der nächste Scan die damals
     übernommenen Änderungen wieder.
+  - Auch `--init-baseline` (kompletter Neuanfang) sichert vorher alle Bereiche; jeder lässt sich danach einzeln
+    zurücknehmen.
 - **Meldungen mit hohem Risiko lassen sich nicht mehr ausblenden.** Betroffen: alles der Stufen Hoch und Kritisch,
   alle Meldungen aus Baseline, Virenscan, Rootkit-Suche und Integritätsprüfung (außer Info) sowie Webshell-Verdacht,
   Prozesse aus temporären Verzeichnissen, öffentlich abrufbare Schlüsseldateien. Dort gibt es keinen Knopf

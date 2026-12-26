@@ -2605,6 +2605,8 @@ EOF
 do_baseline() {
   local with_aide=${1:-0}
   ensure_dirs
+  # besteht schon eine Baseline: alles vorher sichern – auch ein Neuanfang lässt sich bereichsweise zurücknehmen
+  [ -f "$BASE_DIR/.created" ] && accept_backup "users sudo authkeys ports cron units suid dateien"
   echo "→ Lege Baseline an (Konten, Ports, SSH-Schlüssel, Cron, Dienste, SUID) …"
   write_baseline
   if have rkhunter; then echo "→ rkhunter --propupd"; rkhunter --propupd --nocolors >/dev/null 2>&1; fi
