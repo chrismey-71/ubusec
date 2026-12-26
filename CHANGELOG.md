@@ -2,6 +2,11 @@
 
 Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINOR.PATCH.
 
+## 1.6.10 – unveröffentlicht
+
+- Weboberfläche: 8 statt 4 Bearbeitungs-Threads; die harmlose Warnung „waitress.queue: Task queue depth is 1“ erscheint
+  nicht mehr im Journal.
+
 ## 1.6.9 – 2026-12-26
 
 - **Behobene Punkte verschwinden von selbst.** Nach einer Korrektur auf Knopfdruck prüft ubusec den Bereich des

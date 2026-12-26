@@ -2464,7 +2464,11 @@ def main():
         try:
             from waitress import serve
             print("ubusec-Weboberfläche %s auf http://%s:%d" % (VERSION, host, port), flush=True)
-            serve(app, host=host, port=port, threads=4, ident="ubusec")
+            # Die Seiten fragen Fortschritt und Status regelmäßig ab; kurze Warteschlangen sind normal und kein Fehler –
+            # die Warnung „Task queue depth is 1“ füllte sonst das Journal
+            import logging
+            logging.getLogger("waitress.queue").setLevel(logging.ERROR)
+            serve(app, host=host, port=port, threads=8, ident="ubusec")
         except ImportError:
             print("waitress fehlt – Entwicklungsserver wird verwendet", flush=True)
             app.run(host=host, port=port)
