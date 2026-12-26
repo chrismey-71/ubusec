@@ -40,6 +40,14 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 - **Neue Prüfungen:** selten genutzte Netzwerkprotokolle nicht gesperrt (Lynis NETW-3200), apport aktiv (erklärt,
   warum `fs.suid_dumpable` manchmal wieder auf 2 steht), Redis ohne Passwort (hoch, wenn von außen erreichbar).
 - Plugin- und Theme-Updates, Sicherheitsupdates und Zertifikate dürfen bis zu 30 Minuten laufen (statt 5).
+- **Linux Malware Detect schafft große Server jetzt vollständig.**
+  - Bilder, Videos, Audio, PDFs und Schriften überspringt maldet (eigene Liste in `ignore_file_ext`, Einträge des
+    Administrators bleiben). maldet sucht Web-Malware in Code; ClamAV prüft die Mediendateien weiter. `.ico` und
+    `.svg` bleiben drin, weil darin Code versteckt wird. Abschalten: `MALDET_SKIP_MEDIA=0` in `/etc/ubusec/ubusec.conf`.
+  - Vollscan reihum: Ordner, die beim letzten Mal am Zeitbudget scheiterten, kommen beim nächsten Vollscan zuerst
+    dran. Bisher verbrauchte ein großer Ordner vorn im Alphabet jedes Mal die ganzen 6 Stunden, die übrigen wurden
+    nie geprüft.
+  - Eigener Hinweis zur Meldung „Zeitbudget aufgebraucht“ (mit Befehlen, um große Ordner zu finden).
 
 ## 1.6.7 – 2026-12-26
 

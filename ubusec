@@ -54,6 +54,7 @@ UPDATE_CHECK=1               # bei GitHub nach neuen ubusec-Versionen fragen
 CLAM_PARALLEL=0              # 0 = automatisch, sonst Anzahl paralleler Prüfungen
 LYNIS_TIMEOUT=45m            # Höchstdauer des Lynis-Audits
 MALDET_MAX_HOURS=6           # Höchstdauer von Linux Malware Detect im Vollscan (Stunden)
+MALDET_SKIP_MEDIA=1          # Bilder, Videos, Audio, PDFs und Schriften überspringt maldet (ClamAV prüft sie weiter)
 CLAM_QUICK_CHANGED=1         # Schnellscan: nur seit dem letzten vollständigen Virenscan geänderte Dateien
 CLAM_ENGINE=auto             # auto = laufenden ClamAV-Dienst (clamd) mitbenutzen; clamscan = immer eigene Prozesse
 CLAM_EXCLUDE_DB=1            # Datenbankdateien (MySQL/MariaDB, PostgreSQL …)
@@ -1955,6 +1956,18 @@ WPAT
       # wieder heraus – so prüft jedes Werkzeug seine eigenen Signaturen, keine doppelt.
       if grep -q '^scan_clamscan=' "$mconf"; then sed -i 's|^scan_clamscan=.*|scan_clamscan="0"|' "$mconf"
       else echo 'scan_clamscan="0"' >>"$mconf"; fi
+      # Mediendateien: maldet sucht Web-Malware (PHP, JavaScript, Shell). Bilder, Videos, PDFs und Schriften machen in
+      # Websites mit Galerien oft den Großteil der Dateien aus und kosten Stunden, ohne dass maldet darin etwas findet;
+      # ClamAV prüft sie weiterhin. .ico/.svg bleiben drin (darin wird PHP- bzw. Skriptcode versteckt).
+      # Eigene Einträge merkt sich ubusec in ignore_file_ext.ubusec; Einträge des Administrators bleiben unberührt.
+      local mext=/usr/local/maldetect/ignore_file_ext mown=/usr/local/maldetect/ignore_file_ext.ubusec
+      local media=(.jpg .jpeg .png .gif .webp .avif .heic .tif .tiff .bmp .psd .raw .cr2 .nef
+                   .mp4 .m4v .mov .avi .mkv .webm .wmv .mpg .mpeg .mp3 .m4a .wav .flac .ogg .opus .aac
+                   .pdf .woff .woff2 .ttf .otf .eot)
+      { if [ -s "$mown" ]; then grep -vxFf "$mown" "$mext" 2>/dev/null; else cat "$mext" 2>/dev/null; fi
+        [ "${MALDET_SKIP_MEDIA:-1}" = 1 ] && printf '%s\n' "${media[@]}"; } | grep -v '^\s*$' | sort -u >"$mext.new" \
+        && mv -f "$mext.new" "$mext"
+      if [ "${MALDET_SKIP_MEDIA:-1}" = 1 ]; then printf '%s\n' "${media[@]}" >"$mown"; else rm -f "$mown"; fi
     fi
     # YARA-Regeln von maldet brauchen ohne ClamAV das Programm yara (kleines Ubuntu-Paket)
     if ! have yara; then
@@ -1974,6 +1987,12 @@ WPAT
     (( budget < 600 )) && budget=600
     local mend=$(( $(date +%s) + budget )) mroots=()
     mapfile -t mroots < <(maldet_roots)
+    # Vollscan reihum: Ordner, die beim letzten Mal nicht fertig wurden, kommen zuerst dran – sonst verbraucht ein
+    # großer Ordner vorn im Alphabet jedes Mal das ganze Budget und die übrigen werden nie geprüft
+    local mpend=$STATE_DIR/maldet-pending.txt
+    if [ "$MODE" = full ] && [ -s "$mpend" ]; then
+      mapfile -t mroots < <({ grep -xFf <(printf '%s\n' "${mroots[@]}") "$mpend"; printf '%s\n' "${mroots[@]}" | grep -vxFf "$mpend"; } | awk '!s[$0]++')
+    fi
     printf '%s\n' "${mroots[@]}" >"$RAW/maldet-roots.txt"
     for r in "${mroots[@]}"; do
       left=$(( mend - $(date +%s) ))
@@ -1989,9 +2008,13 @@ WPAT
       fi
       (( mrc == 124 || mrc == 137 )) && mto+=("$r (abgebrochen)")
     done
+    if [ "$MODE" = full ]; then
+      printf '%s\n' "${mto[@]}" | sed -E 's/ \((abgebrochen|nicht mehr begonnen)\)$//' | grep -v '^$' >"$mpend"
+    fi
     if (( ${#mto[@]} )); then
       add NIEDRIG web "Linux Malware Detect hat sein Zeitbudget ($(fmt_dur "$budget")) aufgebraucht – nicht alles geprüft" "${mto[@]}" \
-        "Budget ändern: MALDET_MAX_HOURS in /etc/ubusec/ubusec.conf (Standard 6); Postfächer (Maildir) sind bereits ausgenommen"
+        "Beim nächsten Vollscan kommen diese Ordner zuerst dran" \
+        "Budget ändern: MALDET_MAX_HOURS in /etc/ubusec/ubusec.conf (Standard 6); Postfächer (Maildir) und – mit MALDET_SKIP_MEDIA=1 – Bilder, Videos und PDFs sind ausgenommen"
     fi
     SUB_TEXT=""
     clam_rfxn_cleanup

@@ -556,6 +556,17 @@ _H = [
             "Einzelne Plugins nutzen ähnlichen Code legitim.",
         steps=["Datei ansehen: Ist sie Teil eines bekannten Plugins (Original vergleichen)?",
                "Unbekannt: löschen, Website-Zugänge ändern, CMS aktualisieren."], effort="prüfen", alarm=True)),
+    (r"^web\|Linux Malware Detect hat sein Zeitbudget", dict(
+        why="Linux Malware Detect prüft jede Datei mit einer eigenen, langsamen Routine. Sehr große Webordner (z. B. "
+            "Galerien oder Nextcloud-Programmordner) brauchen dafür Stunden. Was nicht mehr drankam, ist nicht unsicher – es "
+            "wurde nur in diesem Durchlauf nicht von maldet geprüft; ClamAV hat die Ordner trotzdem durchsucht.",
+        steps=["Nichts tun: Beim nächsten Vollscan kommen die nicht geprüften Ordner zuerst dran – über zwei, drei Wochen "
+               "ist so alles einmal geprüft.",
+               "Großen Ordner finden: sudo du -sh /home/*/public_html /home/*/domains/*/public_html | sort -h | tail",
+               "Viele Dateien eines Typs? sudo find <ordner> -type f | sed 's/.*\\.//' | sort | uniq -c | sort -rn | head",
+               "Mehr Zeit geben: MALDET_MAX_HOURS=10 in /etc/ubusec/ubusec.conf",
+               "Bilder, Videos und PDFs überspringt maldet bereits (MALDET_SKIP_MEDIA=1); ClamAV prüft sie weiter."],
+        effort="5 Min")),
     (r"^web\|Linux Malware Detect: \d+ Funde", dict(
         why="Linux Malware Detect hat bekannte Web-Malware gefunden.",
         steps=["Bericht anzeigen: sudo maldet --report <ID>",
