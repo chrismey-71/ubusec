@@ -2,6 +2,18 @@
 
 Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINOR.PATCH.
 
+## 1.6.8 – 2026-12-26
+
+- **ubusec lässt sich jetzt in der Weboberfläche aktualisieren.** Unter Werkzeuge erscheint bei einer neuen Version
+  der Knopf „Jetzt auf … aktualisieren“. Er macht dasselbe wie `sudo ubusec --update`: Paket von GitHub laden,
+  SHA256-Prüfsumme prüfen, installieren.
+  - Das Update läuft als eigener Dienst (`ubusec-selfupdate`) und übersteht so den Neustart der Weboberfläche;
+    die Seite zeigt den Fortschritt, lädt sich danach von selbst neu und zeigt Ergebnis und Protokoll.
+  - Eingespielt wird nur genau die Version, die auf der Seite angezeigt wurde. Ist auf GitHub inzwischen eine
+    andere die neueste, bricht das Update ab. Während eines Scans ist es gesperrt.
+  - Wer das Update angestoßen hat, steht im Protokoll (`UBUSEC AKTUALISIEREN`). ubusec aktualisiert sich weiterhin
+    nie von selbst.
+
 ## 1.6.7 – 2026-12-26
 
 - **Neue WordPress-Prüfungen** (angelehnt an die Härtungsmaßnahmen, die Plesk anbietet):

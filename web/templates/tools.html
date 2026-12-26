@@ -7,15 +7,16 @@
 
 {% if upd.running or status.ctl_pending %}
 <p class="flash flash-info" id="ctl-pending" data-pending="1">
-  {{ {'update': 'Die Werkzeuge werden aktualisiert', 'lynis': 'Die Lynis-Paketquelle wird eingerichtet', 'install-aide': 'AIDE wird installiert', 'install-maldet': 'Linux Malware Detect wird installiert'}.get(upd.action, 'Die Werkzeuge werden geprüft') }} … die Seite aktualisiert sich von selbst.</p>
+  {{ {'selfupdate': 'ubusec wird aktualisiert (die Weboberfläche startet dabei kurz neu)', 'update': 'Die Werkzeuge werden aktualisiert', 'lynis': 'Die Lynis-Paketquelle wird eingerichtet', 'install-aide': 'AIDE wird installiert', 'install-maldet': 'Linux Malware Detect wird installiert'}.get(upd.action, 'Die Werkzeuge werden geprüft') }} … die Seite aktualisiert sich von selbst.</p>
 {% endif %}
 
 {% if upd.result and not status.ctl_pending %}
-  {% set what = {'install-aide': 'AIDE: Installation', 'install-maldet': 'Linux Malware Detect: Installation', 'uninstall-aide': 'AIDE: Entfernen', 'uninstall-maldet': 'Linux Malware Detect: Entfernen', 'update': 'Aktualisierung der Werkzeuge', 'lynis': 'Einrichtung der Lynis-Paketquelle'}.get(upd.action, 'Aktion') %}
+  {% set what = {'install-aide': 'AIDE: Installation', 'install-maldet': 'Linux Malware Detect: Installation', 'uninstall-aide': 'AIDE: Entfernen', 'uninstall-maldet': 'Linux Malware Detect: Entfernen', 'update': 'Aktualisierung der Werkzeuge', 'selfupdate': 'Aktualisierung von ubusec', 'lynis': 'Einrichtung der Lynis-Paketquelle'}.get(upd.action, 'Aktion') %}
   {% if upd.result == 'ok' %}
   <p class="flash flash-ok">✓ {{ what }} erfolgreich abgeschlossen ({{ upd.time | ago }}).
     {% if upd.action == 'install-maldet' %} Linux Malware Detect prüft ab dem nächsten Vollscan die Webordner; Signaturen und Programm aktualisiert es selbst.
-    {% elif upd.action == 'install-aide' %} Jetzt wird die AIDE-Datenbank angelegt (siehe unten).{% endif %}</p>
+    {% elif upd.action == 'install-aide' %} Jetzt wird die AIDE-Datenbank angelegt (siehe unten).
+    {% elif upd.action == 'selfupdate' %} Installiert ist jetzt ubusec {{ VERSION }}.{% endif %}</p>
   {% else %}
   <p class="flash flash-error">✗ {{ what }} fehlgeschlagen ({{ upd.time | ago }}). Die Ursache steht im Protokoll weiter unten.</p>
   {% endif %}
@@ -129,9 +130,17 @@
   <div class="update-box">
     <h3>Version {{ NEW_VERSION }} ist verfügbar</h3>
     {% if me.notes %}<pre class="notes">{{ me.notes }}</pre>{% endif %}
-    <p>Einspielen auf dem Server (lädt das Paket von GitHub, prüft die Prüfsumme und installiert es):</p>
-    <p class="cmdline"><code>sudo ubusec --update</code><button type="button" class="copy" data-copy="sudo ubusec --update">Kopieren</button></p>
-    <p class="muted small">Aus Sicherheitsgründen aktualisiert sich ubusec nie selbstständig – ein Programm mit root-Rechten, das sich selbst aus dem Internet erneuert, wäre ein lohnendes Angriffsziel.</p>
+    {% if upd.running and upd.action == 'selfupdate' %}
+    <p><b>Wird gerade installiert …</b></p>
+    {% else %}
+    <form method="post" action="{{ url_for('tools_action', aktion='ubusec-aktualisieren') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="btn" data-confirm="ubusec jetzt auf Version {{ NEW_VERSION }} aktualisieren? Die Weboberfläche ist dabei für einige Sekunden nicht erreichbar.">Jetzt auf {{ NEW_VERSION }} aktualisieren</button>
+    </form>
+    <p class="small">Lädt das Paket von GitHub, prüft die Prüfsumme und installiert es – genau wie
+      <code>sudo ubusec --update</code> auf dem Server. Eingespielt wird nur die hier angezeigte Version; während eines Scans ist das Update gesperrt.</p>
+    {% endif %}
+    <p class="muted small">ubusec aktualisiert sich nie von selbst, sondern nur auf deinen ausdrücklichen Befehl – hier oder auf der Kommandozeile.</p>
   </div>
   {% elif me.latest and ver_tuple(VERSION) > ver_tuple(me.latest) %}
   <p class="muted">Installiert ist ein neuerer Stand als die zuletzt veröffentlichte Version {{ me.latest }} – vermutlich direkt aus dem Quellcode. Nach der Veröffentlichung von {{ VERSION }} steht hier „aktuell“.</p>

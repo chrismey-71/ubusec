@@ -147,7 +147,7 @@
         <a href="https://github.com/chrismey-71/ubusec/releases">Releases</a>.</p>
       <div class="code">
         <button type="button" class="copy" data-target="install">Kopieren</button>
-<pre id="install"><code>VER=1.6.7
+<pre id="install"><code>VER=1.6.8
 curl -fLO https://github.com/chrismey-71/ubusec/releases/download/v$VER/ubusec-$VER.tar.gz
 curl -fLO https://github.com/chrismey-71/ubusec/releases/download/v$VER/SHA256SUMS
 sha256sum -c SHA256SUMS
@@ -161,7 +161,7 @@ sudo ./ubusec --install --with-web</code></pre>
         <button type="button" class="copy" data-target="tunnel">Kopieren</button>
 <pre id="tunnel"><code>ssh -L 8765:127.0.0.1:8765 root@dein-server</code></pre>
       </div>
-      <p>Danach im Browser <code>http://127.0.0.1:8765</code> öffnen. Später aktualisieren:
+      <p>Danach im Browser <code>http://127.0.0.1:8765</code> öffnen. Später aktualisieren: in der Weboberfläche unter Werkzeuge mit einem Klick oder mit
         <code>sudo ubusec --update</code></p>
     </div>
   </section>

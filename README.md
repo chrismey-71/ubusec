@@ -37,7 +37,7 @@ Neueste Version unter [Releases](https://github.com/chrismey-71/ubusec/releases)
 prüfen und installieren (Versionsnummer anpassen):
 
 ```bash
-VER=1.6.7
+VER=1.6.8
 curl -fLO https://github.com/chrismey-71/ubusec/releases/download/v$VER/ubusec-$VER.tar.gz
 curl -fLO https://github.com/chrismey-71/ubusec/releases/download/v$VER/SHA256SUMS
 sha256sum -c SHA256SUMS
@@ -59,6 +59,9 @@ Ab Version 1.4 genügt auf dem Server:
 ```bash
 sudo ubusec --update
 ```
+
+Oder in der Weboberfläche unter **Werkzeuge → „Jetzt auf … aktualisieren“** (ab 1.6.8). Dort erscheint der
+Knopf, sobald eine neuere Version veröffentlicht ist; das Update läuft dann genauso ab wie auf der Kommandozeile.
 
 ubusec fragt GitHub nach der neuesten Version, zeigt die Änderungen, lädt das Paket, prüft die
 SHA256-Prüfsumme und installiert es nach Rückfrage. Einstellungen, Benutzer, Berichte und Baseline bleiben

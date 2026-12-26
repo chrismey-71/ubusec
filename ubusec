@@ -17,7 +17,7 @@ umask 027
 export LC_ALL=C
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-UBUSEC_VERSION="1.6.7"
+UBUSEC_VERSION="1.6.8"
 SELF_PATH=$(readlink -f "$0")
 INSTALL_PATH=/usr/local/sbin/ubusec
 CONF_DIR=/etc/ubusec
@@ -2704,6 +2704,9 @@ print(r.get("html_url", ""))') || die "GitHub nicht erreichbar oder noch keine V
   if ! python3 -I -c 'import re,sys; v=lambda s: tuple(int(x) for x in re.findall(r"\d+", s)[:4]); sys.exit(0 if v(sys.argv[1]) > v(sys.argv[2]) else 1)' "$tag" "$UBUSEC_VERSION"; then
     echo "✔ ubusec $UBUSEC_VERSION ist aktuell (neueste Version: $tag)."; return 0
   fi
+  if [ -n "${UBUSEC_EXPECT_VERSION:-}" ] && [ "$tag" != "$UBUSEC_EXPECT_VERSION" ]; then
+    die "Auf GitHub ist inzwischen $tag die neueste Version (angezeigt war $UBUSEC_EXPECT_VERSION) – bitte die Seite neu laden und erneut starten."
+  fi
   echo "Neue Version: $tag (installiert: $UBUSEC_VERSION)"
   echo "Änderungen: $(tail -1 <<<"$info")"
   if [ "$yes" != 1 ]; then
@@ -2718,6 +2721,20 @@ print(r.get("html_url", ""))') || die "GitHub nicht erreichbar oder noch keine V
   local args=(--install); [ -f "$WEB_DIR/ubusec_web.py" ] && args+=(--with-web)
   bash "$tmp/x/ubusec/ubusec" "${args[@]}" </dev/null
   echo "✔ Aktualisiert auf $tag."
+}
+
+self_update_gui() { # aus der Weboberfläche: Update als eigener Dienst, Fortschritt auf der Seite „Werkzeuge“
+  local log=$STATE_DIR/tools-update.log rc=0
+  ensure_dirs; tools_state true selfupdate
+  {
+    echo "=== ubusec aktualisieren – $(date '+%d.%m.%Y %H:%M') (gestartet über die Weboberfläche)"
+    ( self_update 1 ) </dev/null 2>&1 || rc=$?
+    [ "$rc" = 0 ] || echo "✗ Update abgebrochen (Rückgabewert $rc) – installiert bleibt $UBUSEC_VERSION."
+  } >"$log" 2>&1
+  chgrp "$(grp)" "$log"; chmod 640 "$log"
+  if [ "$rc" = 0 ]; then tools_state false selfupdate ok; else tools_state false selfupdate failed; fi
+  UBUSEC_FORCE_CHECK=1 "$INSTALL_PATH" --check-tools >/dev/null 2>&1   # neue Version auf der Seite anzeigen
+  return "$rc"
 }
 
 # Einstellungen, die die Weboberfläche ändern darf – jeweils mit strenger Prüfung
@@ -2997,6 +3014,21 @@ process_queue() { # process_queue req|ctl
         audit "WERKZEUGE AKTUALISIEREN $user"; update_tools ;;
       lynisrepo)
         audit "LYNIS-PAKETQUELLE $user"; lynis_upstream || audit "LYNIS-PAKETQUELLE fehlgeschlagen" ;;
+      selfupdate)
+        local want=${REQ[version]:-}
+        [[ $want =~ ^[0-9]{1,3}(\.[0-9]{1,3}){1,3}$ ]] || { audit "ABGELEHNT $user: Update-Version '$want'"; continue; }
+        if grep -q '"running":true' "$STATE_DIR/status.json" 2>/dev/null; then audit "ABGELEHNT $user: Update während eines Scans"; continue; fi
+        if systemctl is-active --quiet ubusec-selfupdate.service 2>/dev/null; then audit "ABGELEHNT $user: Update läuft bereits"; continue; fi
+        audit "UBUSEC AKTUALISIEREN $user: $UBUSEC_VERSION → $want"
+        tools_state true selfupdate
+        # eigener Dienst: Die Installation startet Weboberfläche und Steuerdienst neu, das Update läuft trotzdem weiter
+        if have systemd-run; then
+          systemctl reset-failed ubusec-selfupdate.service 2>/dev/null
+          systemd-run --unit=ubusec-selfupdate --quiet --collect --setenv=UBUSEC_EXPECT_VERSION="$want" "$INSTALL_PATH" --update-gui \
+            || { tools_state false selfupdate failed; audit "UBUSEC AKTUALISIEREN: Start fehlgeschlagen"; }
+        else
+          UBUSEC_EXPECT_VERSION="$want" setsid "$INSTALL_PATH" --update-gui </dev/null >/dev/null 2>&1 &
+        fi ;;
       toolinstall)
         local tool=${REQ[tool]:-}
         [[ $tool =~ ^(aide|maldet)$ ]] || { audit "ABGELEHNT $user: Werkzeug '$tool'"; continue; }
@@ -3394,6 +3426,7 @@ main() {
       --update-tools) action=updatetools ;;
       --lynis-upstream) action=lynisupstream ;;
       --update) action=selfupdate ;;
+      --update-gui) action=selfupdategui ;;
       --yes|-y) assume_yes=1 ;;
       --web-user) action=webuser; web_name=${2:-}; shift ;;
       --web-user-del) action=webuserdel; web_name=${2:-}; shift ;;
@@ -3425,6 +3458,7 @@ main() {
     updatetools) update_tools; cat "$STATE_DIR/tools-update.log"; exit 0 ;;
     lynisupstream) lynis_upstream; rc=$?; cat "$STATE_DIR/tools-update.log"; exit $rc ;;
     selfupdate) self_update "$assume_yes"; exit $? ;;
+    selfupdategui) self_update_gui; exit $? ;;
     webuser) [[ $web_name =~ ^[A-Za-z0-9._-]{1,32}$ ]] || die "Benutzername: 1–32 Zeichen a-z A-Z 0-9 . _ -"
              if [ "$web_totp" = 1 ]; then web_user_cmd add "$web_name" --totp; else web_user_cmd add "$web_name"; fi; exit 0 ;;
     webuserdel) web_user_cmd del "$web_name"; exit 0 ;;

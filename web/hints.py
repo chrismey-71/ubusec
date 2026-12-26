@@ -991,7 +991,7 @@ _H = [
                "Danach kommen Lynis-Updates direkt vom Hersteller (CISOfy) über apt."], effort="5 Min")),
     (r"^tools\|Neue ubusec-Version", dict(
         why="Eine neue ubusec-Version ist auf GitHub erschienen – mit neuen Prüfungen oder Korrekturen.",
-        steps=["Änderungen ansehen: Weboberfläche → Werkzeuge", "$ sudo ubusec --update"], effort="5 Min")),
+        steps=["Weboberfläche → Werkzeuge → „Jetzt auf … aktualisieren“ (zeigt auch die Änderungen)", "Oder auf dem Server: $ sudo ubusec --update"], effort="5 Min")),
 
     (r"^apps\|PHP: Einstellungen für nicht mehr installierte PHP-Versionen", dict(
         why="Diese Ordner gehören zu PHP-Versionen, die auf dem Server nicht mehr installiert sind. Virtualmin lässt "

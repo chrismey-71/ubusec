@@ -2276,7 +2276,9 @@ def create_app():
                    "maldet-installieren": ("toolinstall", "Linux Malware Detect wird heruntergeladen und installiert …"),
                    "aide-einrichten": ("aideinit", "Die AIDE-Datenbank wird im Hintergrund angelegt – das kann bis zu einer Stunde dauern …"),
                    "aide-entfernen": ("tooluninstall", "AIDE wird entfernt …"),
-                   "maldet-entfernen": ("tooluninstall", "Linux Malware Detect wird entfernt …")}
+                   "maldet-entfernen": ("tooluninstall", "Linux Malware Detect wird entfernt …"),
+                   "ubusec-aktualisieren": ("selfupdate", "ubusec wird aktualisiert. Die Weboberfläche startet dabei kurz neu – "
+                                                          "die Seite lädt sich von selbst neu …")}
         if aktion not in actions:
             abort(404)
         st = read_status()
@@ -2284,6 +2286,12 @@ def create_app():
             flash("Während ein Scan läuft, werden keine Werkzeuge aktualisiert. Bitte warten oder den Scan abbrechen.", "error")
             return redirect(url_for("tools"))
         req = {"action": actions[aktion][0], "user": session["user"]}
+        if aktion == "ubusec-aktualisieren":
+            new = update_info()
+            if not new or not re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){1,3}", str(new)):
+                flash("Es ist keine neuere Version von ubusec bekannt. Bitte zuerst „Jetzt prüfen“.", "error")
+                return redirect(url_for("tools"))
+            req["version"] = str(new)
         if aktion.endswith(("-installieren", "-entfernen")):
             req["tool"] = aktion.split("-")[0]
         enqueue_ctl(req)
