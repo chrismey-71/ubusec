@@ -2,6 +2,15 @@
 
 Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINOR.PATCH.
 
+## 1.6.11 – unveröffentlicht
+
+- Weboberfläche: „--accept“ und andere Befehle mit zwei Bindestrichen werden nicht mehr zu einem langen Strich
+  zusammengezogen (Schrift-Ligatur abgeschaltet).
+- Befundzeile: „✓ behoben“ und „⚡ per Klick behebbar“ stehen direkt hinter der Meldung und schieben die Aufwandsangabe
+  nicht mehr in eine eigene Zeile.
+- chkwtmp: Hinweis und „Was jetzt?“ passen zum neuen Anmeldeprotokoll (statt „ausblenden“).
+- Projektseite: neue Abschnitte und Bilder (Prüfen, Ändern, „Vorsicht eingebaut“), Prüfliste ergänzt.
+
 ## 1.6.10 – 2026-12-26
 
 - **Baseline ansehen und Übernahmen zurücknehmen.**

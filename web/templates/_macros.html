@@ -29,7 +29,7 @@
   data-effort="{{ f.hint.effort | effort_rank }}" data-egroup="{{ f.hint.effort | effort_group }}" {% if open %}open{% endif %}>
   <summary>
     <span class="sev">{{ SEV_NAME[f.severity] }}</span>
-    <span class="msg">{{ f.message }}{% if f.new %} <span class="new">neu</span>{% endif %}</span>{% if fx.done %}<span class="done-tag">✓ behoben</span>{% elif clickfix %}<span class="fix-tag" title="Im aufgeklappten Befund: „Soll ubusec das für dich ändern?“">⚡ per Klick behebbar</span>{% endif %}
+    <span class="msg"><span class="msg-text">{{ f.message }}</span>{% if f.new %} <span class="new">neu</span>{% endif %}{% if fx.done %} <span class="done-tag">✓ behoben</span>{% elif clickfix %} <span class="fix-tag" title="Im aufgeklappten Befund: „Soll ubusec das für dich ändern?“">⚡ per Klick behebbar</span>{% endif %}</span>
     {% if f.hint.effort and f.hint.effort != '—' %}<span class="eff-tag">{{ f.hint.effort }}</span>{% endif %}
   </summary>
   <div class="body">
@@ -95,6 +95,9 @@
             Sonst den Hinweisen oben folgen und danach „Bereich neu scannen“.
           {% elif res.verdict == 'bad' %}
             <b>Nicht ausblenden.</b> Hier stimmt etwas wirklich nicht – folge den Notfall-Hinweisen und lass den Server prüfen.
+          {% elif res.kind == 'wtmp' %}
+            Passt die Lücke zu einem grün markierten Neustart oder Absturz und sind alle Anmeldungen von dir, ist sie harmlos.
+            Unbekannte Benutzer oder Adressen: den Hinweisen oben folgen.
           {% else %}
             Lies das Ergebnis oben. Steht dort „beim nächsten Scan erneut prüfen“, musst du nichts tun – der nächste Scan bewertet es neu.
           {% endif %}

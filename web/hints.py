@@ -1133,9 +1133,10 @@ _H = [
             "Werkzeuge zum Spurenverwischen hinterlassen. Viel häufiger ist die Ursache aber harmlos: ein Absturz oder Neustart "
             "während einer Anmeldung, oder Daten, die bei einem Umzug oder einer Wiederherstellung übernommen wurden. "
             "ubusec zeigt deshalb die Anmeldungen und Neustarts im selben Zeitraum und das Systemprotokoll dazu.",
-        steps=["Passt der Zeitraum zu einer Anmeldung von dir, einem Neustart oder liegt er vor der Einrichtung des Servers: "
-               "harmlos – mit „Ausblenden“ als Fehlalarm markieren.",
-               "Anmeldungen ansehen: last -F -x -f /var/log/wtmp (ältere Monate: -f /var/log/wtmp.1)",
+        steps=["Unten „Anmeldeprotokoll ansehen“: Passt der Zeitraum zu einer Anmeldung von dir, einem Neustart oder Absturz "
+               "(grün markiert) oder liegt er vor der Einrichtung des Servers, ist er harmlos. Ausblenden lässt sich die "
+               "Meldung bewusst nicht – sie verschwindet, sobald das Anmeldeprotokoll rotiert wird (meist monatlich).",
+               "Auf dem Server: last -F -x -f /var/log/wtmp (ältere Monate: -f /var/log/wtmp.1)",
                "Der Inhalt des gelöschten Eintrags (wer, von wo) lässt sich nicht wiederherstellen – nur das Umfeld.",
                "Gibt es in diesem Zeitraum eine Anmeldung, die nicht von dir stammt: Passwörter und SSH-Schlüssel prüfen, "
                "authorized_keys aller Benutzer ansehen, rkhunter und Datei-Integrität (AIDE) beachten."],

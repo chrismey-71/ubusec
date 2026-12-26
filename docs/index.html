@@ -81,13 +81,13 @@
     <h2>Was geprüft wird</h2>
     <dl class="checks">
       <div><dt>Updates</dt><dd>Ausstehende Sicherheitsupdates, nötiger Neustart, veralteter Kernel, automatische Updates, Versionen ohne Support <span class="tools">apt, needrestart</span></dd></div>
-      <div><dt>Bekannte Lücken</dt><dd>Installierte Pakete mit veröffentlichter Sicherheitslücke und verfügbarem Fix <span class="tools">OpenSCAP, Ubuntu-OVAL</span></dd></div>
-      <div><dt>Einstellungen</dt><dd>SSH, Kernel-Parameter, sudo, Konten ohne Passwort, Schutz vor Passwort-Raten <span class="tools">Lynis, eigene Prüfungen</span></dd></div>
-      <div><dt>Firewall und Ports</dt><dd>Aktive Firewall, offene und riskante Ports, IPv6 <span class="tools">ss, ufw, nft</span></dd></div>
+      <div><dt>Bekannte Lücken</dt><dd>Installierte Pakete mit veröffentlichter Sicherheitslücke und verfügbarem Fix – jede Meldung mit kurzer deutscher Einordnung und von Ubuntu selbst gegengeprüft <span class="tools">OpenSCAP, Ubuntu-OVAL, pro fix</span></dd></div>
+      <div><dt>Einstellungen</dt><dd>SSH, Kernel-Parameter, sudo, Konten ohne Passwort, Schutz vor Passwort-Raten, Redis ohne Passwort, Absturzberichte, selten genutzte Netzwerkprotokolle <span class="tools">Lynis, eigene Prüfungen</span></dd></div>
+      <div><dt>Firewall und Ports</dt><dd>Aktive Firewall, offene und riskante Ports, IPv6, Schutz von Webmin/Usermin (Zwei-Faktor, Sperre gegen Passwort-Rater) <span class="tools">ss, ufw, nft</span></dd></div>
       <div><dt>Veränderte Dateien</dt><dd>Programmdateien, die vom Original-Paket abweichen; neue Benutzer, Dienste, Cronjobs und SSH-Schlüssel seit der letzten Prüfung <span class="tools">dpkg, optional AIDE</span></dd></div>
       <div><dt>Rootkits und Malware</dt><dd>Rootkits, versteckte Prozesse, Cryptominer, Viren und Webshells <span class="tools">rkhunter, chkrootkit, ClamAV, optional Linux Malware Detect</span></dd></div>
-      <div><dt>Websites und Domains</dt><dd>Zertifikate und Ablaufdatum, alte TLS-Versionen, Sicherheits-Header, offen liegende <code>.git</code>-, <code>.env</code>- und Backup-Dateien, SPF und DMARC <span class="tools">alle Domains aus Virtualmin</span></dd></div>
-      <div><dt>Webanwendungen</dt><dd>WordPress (Version, Plugins, Themes, wp-config.php, Upload-Ordner), Nextcloud, Roundcube, Mautic, PHP-Versionen und -Einstellungen <span class="tools">wordpress.org, endoflife.date</span></dd></div>
+      <div><dt>Websites und Domains</dt><dd>Zertifikate und Ablaufdatum, alte TLS-Versionen, Sicherheits-Header, Weiterleitung auf HTTPS, Verzeichnisauflistung, offen liegende <code>.git</code>-, <code>.env</code>- und Backup-Dateien, SPF und DMARC <span class="tools">alle Domains aus Virtualmin</span></dd></div>
+      <div><dt>Webanwendungen</dt><dd>WordPress (Version, Plugins, Themes, Sicherheitsschlüssel, wp-includes, Autorenscan, wp-cron), Nextcloud und Collabora (auch bekannte Angriffe), Roundcube, Mautic, PHP-Einstellungen, SQL-Injection in eigenem PHP-Code <span class="tools">wordpress.org, endoflife.date</span></dd></div>
       <div><dt>E-Mail</dt><dd>Offenes Relay, Verschlüsselung, Spamfilter und Greylisting, Sperrlisten, DKIM, Reverse-DNS, Server-IP auf Sperrlisten, volle Warteschlange <span class="tools">Postfix, Dovecot</span></dd></div>
     </dl>
     <p class="more">Die vollständige Liste steht in der <a href="https://github.com/chrismey-71/ubusec#readme">Beschreibung auf GitHub</a>.</p>
@@ -99,16 +99,18 @@
     <div class="feature">
       <div class="feature-text">
         <h3>„Soll ich das für dich prüfen?“</h3>
-        <p>Sicherheitswerkzeuge schlagen oft falschen Alarm. chkrootkit meldet zum Beispiel
-          gewöhnliche Programme als „INFECTED“. ubusec lädt dann auf Knopfdruck das Original-Paket
-          von Ubuntu und vergleicht Byte für Byte. Darunter steht, was jetzt zu tun ist –
-          bei einem Fehlalarm genau ein Klick.</p>
+        <p>Sicherheitswerkzeuge melden viel, und nicht alles ist ein Angriff. Statt dich mit
+          der Meldung allein zu lassen, sieht ubusec auf Knopfdruck genauer hin: Es vergleicht
+          verdächtige Programme Byte für Byte mit dem Original-Paket von Ubuntu, untersucht
+          Dateien auf Schadcode oder zeigt – wie hier – das Anmeldeprotokoll rund um einen
+          gelöschten Eintrag. Neustarts und Abstürze sind grün markiert, darunter steht, was
+          jetzt zu tun ist.</p>
       </div>
       <figure class="shot">
         <picture>
           <source srcset="assets/img/pruefen-dark.webp" media="(prefers-color-scheme: dark)">
-          <img src="assets/img/pruefen-light.webp" width="1050" height="636" loading="lazy"
-               alt="Ein chkrootkit-Befund mit Prüfergebnis: basename, dirname und env sind identisch mit dem Ubuntu-Paket. Darunter die Empfehlung, die Meldung als Fehlalarm auszublenden.">
+          <img src="assets/img/pruefen-light.webp" width="1056" height="676" loading="lazy"
+               alt="Ein chkrootkit-Befund zu einem gelöschten Anmelde-Eintrag mit dem Anmeldeprotokoll: Ein Neustart und ein Absturz direkt daneben sind grün markiert, darunter die Einordnung.">
         </picture>
       </figure>
     </div>
@@ -116,16 +118,37 @@
     <div class="feature">
       <div class="feature-text">
         <h3>„Soll ich das für dich ändern?“</h3>
-        <p>Viele Punkte behebt ubusec auf Wunsch selbst: wp-config.php schützen, den Datei-Editor
-          in WordPress abschalten, PHP-Ausführung im Upload-Ordner sperren, SSH härten.
-          Vorher wird gesichert, danach prüft ubusec, ob die Website noch antwortet,
-          und nimmt die Änderung sonst sofort zurück. „Rückgängig machen“ geht jederzeit.</p>
+        <p>Rund 45 Punkte behebt ubusec auf Wunsch selbst – erkennbar am Zeichen
+          <b>„⚡ per Klick behebbar“</b>: WordPress-Plugins aktualisieren, Sicherheits-Header und
+          HTTPS-Weiterleitung einrichten, PHP und Apache härten, den Mailserver absichern,
+          Sicherheitsupdates einspielen. Vorher wird gesichert, danach prüft ubusec, ob die Website
+          noch antwortet, und nimmt die Änderung sonst sofort zurück. Anschließend wird der Bereich
+          automatisch neu geprüft. „Rückgängig machen“ geht jederzeit.</p>
       </div>
       <figure class="shot">
         <picture>
           <source srcset="assets/img/aendern-dark.webp" media="(prefers-color-scheme: dark)">
-          <img src="assets/img/aendern-light.webp" width="1050" height="533" loading="lazy"
-               alt="Ein WordPress-Befund mit dem Angebot „Soll ubusec das für dich ändern?“ und dem Knopf „Jetzt ändern“.">
+          <img src="assets/img/aendern-light.webp" width="1056" height="638" loading="lazy"
+               alt="Ein WordPress-Befund „Plugins mit verfügbaren Updates“, als behoben markiert: ubusec hat drei Plugins aktualisiert, vorher Ordner und Datenbank gesichert, die Website antwortet weiter mit 200. Daneben „Rückgängig machen“.">
+        </picture>
+      </figure>
+    </div>
+
+    <div class="feature">
+      <div class="feature-text">
+        <h3>Vorsicht eingebaut</h3>
+        <p>Bequemlichkeit darf Sicherheit nicht aushebeln. Meldungen mit hohem Risiko – Viren,
+          Rootkits, Webshells, neue Benutzerkonten oder Ports – lassen sich nicht als Fehlalarm
+          wegklicken; sie verschwinden erst, wenn die Ursache behoben ist. Gewollte Änderungen
+          übernimmst du <b>je Bereich</b> in den bekannten guten Zustand, nachdem du jeden Eintrag
+          geprüft hast. Was dort steht, kannst du jederzeit ansehen – und eine versehentliche
+          Übernahme wieder zurücknehmen.</p>
+      </div>
+      <figure class="shot">
+        <picture>
+          <source srcset="assets/img/vorsicht-dark.webp" media="(prefers-color-scheme: dark)">
+          <img src="assets/img/vorsicht-light.webp" width="1056" height="362" loading="lazy"
+               alt="Ein kritischer Befund „Neue Benutzerkonten“ mit dem Kasten „Änderung war beabsichtigt?“: nur diesen Bereich übernehmen, nach Bestätigung, dass jeder Eintrag geprüft ist.">
         </picture>
       </figure>
     </div>
@@ -137,6 +160,8 @@
         letzten vollständigen Virenscan geändert haben; der gründliche Vollscan läuft sonntags.</li>
       <li><b>SSH-Schlüssel ohne Aussperren:</b> Anleitung für Windows, Mac, Linux und iPhone,
         Schlüsselverwaltung im Browser, und die Umstellung erst, wenn eine Anmeldung mit Schlüssel geklappt hat.</li>
+      <li><b>Alles an einem Ort gesichert:</b> Was ubusec vor einer Änderung sichert, liegt in einem Ordner
+        (<code>/root/ubusec</code>, einstellbar) – nur für root lesbar und vom Virenscan ausgenommen.</li>
     </ul>
   </section>
 
@@ -174,7 +199,7 @@ sudo ./ubusec --install --with-web</code></pre>
       <li>Aufträge aus der Weboberfläche gehen über eine Warteschlange; nur fest eingebaute,
         streng geprüfte Aktionen werden ausgeführt, jede wird protokolliert.</li>
       <li>Releases und nachgeladene Werkzeuge werden mit Prüfsummen kontrolliert.
-        ubusec aktualisiert sich nie selbst ohne dein Zutun.</li>
+        ubusec aktualisiert sich nie selbst ohne dein Zutun – auf Wunsch aber mit einem Klick.</li>
       <li>Der Quellcode ist offen und überschaubar: ein Bash-Skript und einige Python-Dateien.
         Die Weboberfläche braucht nur Flask und Waitress aus den Ubuntu-Paketquellen.</li>
     </ul>
