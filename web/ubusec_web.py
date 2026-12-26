@@ -381,7 +381,9 @@ FIX_TEXT = {
                  "Führt als Nextcloud-Benutzer occ config:system:set debug --value=false aus. config.php wird vorher gesichert."),
     "https-redirect": ("HTTP auf HTTPS umleiten",
                        "Legt in Virtualmin für {t} eine Weiterleitung nur für die unverschlüsselte Seite an (301, Unterseiten "
-                       "werden mitgenommen, /.well-known bleibt für Let's Encrypt frei) und prüft sie mit einem Aufruf."),
+                       "werden mitgenommen, /.well-known bleibt für Let's Encrypt frei). Eine frühere Weiterleitung, die "
+                       "Unterseiten verwirft, wird ersetzt. Danach prüft ubusec Startseite und Unterseite über IPv4 und IPv6; "
+                       "stimmt etwas nicht, wird alles zurückgenommen."),
     "postfix-tls": ("Mail-Anmeldung nur verschlüsselt",
                     "Setzt smtpd_tls_auth_only = yes (Passwörter nur über verschlüsselte Verbindungen) und, falls nötig, "
                     "smtp_tls_security_level = may (Versand verschlüsselt, wenn der andere Server es kann). Prüft mit "
@@ -534,8 +536,8 @@ def fix_specs(f, report):
             add("nc-perms", m.group(1))
         if re.fullmatch(r"/\S+/(config/config\.php|app/config/local\.php)", d) and re.search(r"(Nextcloud: config\.php|Mautic: local\.php) .*lesbar", msg):
             add("cfg-chmod", d)
-        m = re.match(r"^([A-Za-z0-9.-]+\.[A-Za-z]{2,}) \(HTTP \d+\)$", d)
-        if m and msg.startswith("HTTP leitet nicht auf HTTPS um ("):
+        m = re.match(r"^([A-Za-z0-9.-]+\.[A-Za-z]{2,}) \((?:HTTP \d+|/ubusec-pfadtest → \S+)\)$", d)
+        if m and (msg.startswith("HTTP leitet nicht auf HTTPS um (") or msg.startswith("HTTP→HTTPS-Weiterleitung verwirft Unterseiten")):
             add("https-redirect", m.group(1), m.group(1))
         m = re.match(r"^PID \d+: (/\S+) \(Benutzer [^,]+, .*Dienst ([A-Za-z0-9@_.-]+\.service)\)$", d)
         if m and "Nextcloud-Hilfsprogramm" in msg and not any(x["target"] == m.group(2) for x in out):

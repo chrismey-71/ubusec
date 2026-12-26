@@ -619,14 +619,26 @@ _H = [
             "Wird er nicht als Website genutzt, ist das unkritisch.",
         steps=["Nichts zu tun, wenn unter diesem Namen keine Inhalte liegen.",
                "Sonst wie bei jeder Domain umleiten: sudo virtualmin create-redirect --domain HOSTNAME --path / "
-               "--redirect https://HOSTNAME/ --http --code 301 --fix-wellknown"],
+               "--redirect https://HOSTNAME/ --http --code 301"],
         effort="—")),
+    (r"^sites\|HTTP→HTTPS-Weiterleitung verwirft Unterseiten", dict(
+        why="Die Weiterleitung auf https:// schickt jede Adresse auf die Startseite: Wer http://DOMAIN/kontakt aus einem "
+            "alten Link oder Lesezeichen aufruft, landet nicht auf „Kontakt“. Suchmaschinen werten das als kaputte Links.",
+        steps=["Der Knopf „HTTP auf HTTPS umleiten“ ersetzt die Weiterleitung durch eine, die Unterseiten mitnimmt.",
+               "Von Hand: alte Weiterleitung ansehen und löschen: sudo virtualmin list-redirects --domain DOMAIN --multiline, "
+               "dann sudo virtualmin delete-redirect --domain DOMAIN --path '<Pfad aus der Liste>'",
+               "Neu anlegen: sudo virtualmin create-redirect --domain DOMAIN --path '^/(?!\\.well-known)(.*)$' "
+               "--redirect 'https://DOMAIN/$1' --regexp --http --code 301"],
+        effort="5 Min")),
     (r"^sites\|HTTP leitet nicht auf HTTPS um", dict(
         why="Wer die Adresse ohne https:// eintippt, landet auf der unverschlüsselten Seite.",
-        steps=["$ sudo virtualmin create-redirect --domain DOMAIN --path / --redirect https://DOMAIN/ --http --code 301 --fix-wellknown",
-               "--http: gilt nur für die unverschlüsselte Seite (sonst Endlosschleife); --fix-wellknown: Let's Encrypt "
-               "erreicht weiter /.well-known über HTTP; Unterseiten werden mitgenommen (/kontakt → https://DOMAIN/kontakt).",
-               "Kennt eine ältere Virtualmin-Version --code oder --fix-wellknown nicht, die Option weglassen.",
+        steps=["Am einfachsten: der Knopf „HTTP auf HTTPS umleiten“ unten – er prüft das Ergebnis selbst.",
+               "$ sudo virtualmin create-redirect --domain DOMAIN --path '^/(?!\\.well-known)(.*)$' --redirect 'https://DOMAIN/$1' --regexp --http --code 301",
+               "--http: gilt nur für die unverschlüsselte Seite (sonst Endlosschleife); der Ausdruck lässt /.well-known für "
+               "Let's Encrypt frei und nimmt Unterseiten mit (/kontakt → https://DOMAIN/kontakt).",
+               "Nicht --fix-wellknown verwenden: Virtualmin legt die Weiterleitung damit so an, dass Unterseiten auf der "
+               "Startseite landen.",
+               "Einfachere Alternative: --path / --redirect https://DOMAIN/ --http --code 301 (Let's Encrypt folgt der Weiterleitung).",
                "Prüfen: curl -sI http://DOMAIN/kontakt | head -3 – erwartet: 301 und „Location: https://DOMAIN/kontakt“",
                "In der Oberfläche: Domain wählen → Web Configuration → Website Redirects → „Add a new website redirect“: "
                "Quelle /, Ziel https://DOMAIN/, nur für die Nicht-SSL-Website.",

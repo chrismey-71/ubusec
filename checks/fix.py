@@ -226,7 +226,12 @@ def restore(changes):
                 run(["sysctl", "-q", "-w", "%s=%s" % (k, v)], 10)
             continue
         if "virtualmin_redirect" in c:
-            run(["virtualmin", "delete-redirect", "--domain", c["virtualmin_redirect"], "--path", "/"], 60)
+            run(["virtualmin", "delete-redirect", "--domain", c["virtualmin_redirect"], "--path", c.get("path", "/")], 60)
+            continue
+        if "virtualmin_redirect_old" in c:   # frühere Weiterleitung (alte ubusec-Fassung) wiederherstellen
+            d = c["virtualmin_redirect_old"][0]
+            run(["virtualmin", "create-redirect", "--domain", d, "--path", "/", "--redirect", "https://%s/" % d,
+                 "--http", "--code", "301", "--fix-wellknown"], 120)
             continue
         if "svc_state" in c:
             svc, en, act = c["svc_state"]
@@ -613,6 +618,42 @@ def do_nc_debug(target, fdir, changes):
     return "Debug-Modus von Nextcloud abgeschaltet (occ config:system:set debug false)", ["'debug' => false"]
 
 
+def vmin_redirects(dom):
+    """Weiterleitungen einer Virtualmin-Domain: {Pfad: {Feld: Wert}} aus list-redirects --multiline."""
+    rc, out = run(["virtualmin", "list-redirects", "--domain", dom, "--multiline"], 60)
+    res, cur = {}, None
+    for l in out.splitlines() if rc == 0 else []:
+        if l and not l.startswith(" "):
+            cur = l.strip()
+            res[cur] = {}
+        elif cur and ":" in l:
+            k, v = l.strip().split(":", 1)
+            res[cur][k.strip()] = v.strip()
+    return res
+
+
+def has_ipv6(dom):
+    try:
+        return bool(socket.getaddrinfo(dom, 80, socket.AF_INET6))
+    except OSError:
+        return False
+
+
+def redirect_check(dom):
+    """Startseite und Unterseite über IPv4 (und IPv6, falls vorhanden): 30x auf dieselbe https-Adresse? → (ok, Zeilen)"""
+    lines, ok = [], True
+    for fam in (["-4", "-6"] if has_ipv6(dom) else ["-4"]):
+        for path in ("/", "/ubusec-test"):
+            rc, res = run(["curl", fam, "-s", "-o", "/dev/null", "-w", "%{http_code} %{redirect_url}", "--max-time", "20",
+                           "http://%s%s" % (dom, path)], 30)
+            want = "https://%s%s" % (dom, path)
+            good = bool(re.match(r"30[1278] ", res)) and res.split(" ", 1)[1].strip() == want
+            ok = ok and good
+            lines.append("%s %s http://%s%s → %s%s" % ("✓" if good else "✗", "IPv6" if fam == "-6" else "IPv4", dom, path,
+                                                        res.strip() or "keine Antwort", "" if good else " (erwartet: 301 %s)" % want))
+    return ok, lines
+
+
 def do_https_redirect(target, fdir, changes):
     dom = target.lower()
     if not DOMAIN_RX.fullmatch(dom) or not shutil.which("virtualmin"):
@@ -620,20 +661,44 @@ def do_https_redirect(target, fdir, changes):
     rc, out = run(["virtualmin", "list-domains", "--name-only"], 60)
     if dom not in out.split():
         raise Refuse("%s ist keine Virtualmin-Domain (z. B. ein Alias) – bitte in der Hauptdomain einrichten." % dom)
-    base = ["virtualmin", "create-redirect", "--domain", dom, "--path", "/", "--redirect", "https://%s/" % dom, "--http"]
-    rc, out = run(base + ["--code", "301", "--fix-wellknown"], 120)
-    if rc != 0:                           # ältere Virtualmin-Versionen kennen die beiden Optionen nicht
-        rc, out = run(base, 120)
-    if rc != 0:
-        raise Refuse("Virtualmin: %s" % out[-200:])
-    changes.append({"virtualmin_redirect": dom})
-    time.sleep(2)
-    rc, code = run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code} %{redirect_url}", "--max-time", "20",
-                    "http://%s/ubusec-test" % dom], 30)
-    if not re.match(r"30[1278] https://", code):
-        raise Refuse("Die Weiterleitung greift nicht (Antwort: %s) – zurückgenommen." % code)
-    return "http://%s leitet jetzt auf https:// weiter (Unterseiten werden mitgenommen, /.well-known bleibt frei)." % dom, \
-        ["Test: http://%s/ubusec-test → %s" % (dom, code)]
+    dest = "https://%s/" % dom
+    before = vmin_redirects(dom)
+    # Eine frühere Weiterleitung auf https://dom/, die Unterseiten verwirft (alte ubusec-Fassung mit --fix-wellknown),
+    # wird ersetzt – sie stünde sonst vor der neuen und gewänne
+    for path, info in before.items():
+        if info.get("Destination", "").rstrip("/") == dest.rstrip("/") and "Ignore" in info.get("Sub-path handling", ""):
+            rc, o = run(["virtualmin", "delete-redirect", "--domain", dom, "--path", path], 60)
+            if rc == 0:
+                changes.append({"virtualmin_redirect_old": [dom, path]})
+    if changes:
+        time.sleep(1)
+        before = vmin_redirects(dom)
+    # 1. Wahl: /.well-known bleibt frei (Let's Encrypt), Unterseiten werden über $1 mitgenommen
+    # 2. Wahl: einfache Weiterleitung von / (Virtualmin nimmt Unterseiten mit; Let's Encrypt folgt der Weiterleitung)
+    tries = [["--path", r"^/(?!\.well-known)(.*)$", "--redirect", dest + "$1", "--regexp", "--http", "--code", "301"],
+             ["--path", "/", "--redirect", dest, "--http", "--code", "301"],
+             ["--path", "/", "--redirect", dest, "--http"]]
+    last = []
+    for opts in tries:
+        rc, out = run(["virtualmin", "create-redirect", "--domain", dom] + opts, 120)
+        if rc != 0:
+            last = ["Virtualmin: " + out.strip()[-200:]]
+            continue
+        added = [p for p in vmin_redirects(dom) if p not in before]
+        for p in added:
+            changes.append({"virtualmin_redirect": dom, "path": p})
+        time.sleep(2)
+        ok, lines = redirect_check(dom)
+        if ok:
+            wk = "/.well-known bleibt für Let's Encrypt frei" if "--regexp" in opts else \
+                "Let's Encrypt folgt der Weiterleitung"
+            return "http://%s leitet jetzt auf https:// weiter – Startseite und Unterseiten (%s)." % (dom, wk), lines
+        last = lines
+        for p in added:                    # diese Variante wieder entfernen, nächste probieren
+            run(["virtualmin", "delete-redirect", "--domain", dom, "--path", p], 60)
+            changes[:] = [c for c in changes if c.get("path") != p]
+    raise Refuse("Die Weiterleitung ließ sich nicht so einrichten, dass Startseite und Unterseiten auf https:// umleiten "
+                 "– zurückgenommen. " + " · ".join(last))
 
 
 def postconf_set(changes, want):

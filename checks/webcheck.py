@@ -407,6 +407,14 @@ def check_domain(domain, vh, full):
                     "%s (HTTP %d) – wird er nicht genutzt, ist das unkritisch" % (domain, r80.status))
             else:
                 agg("MITTEL", "HTTP leitet nicht auf HTTPS um ({domains})", "%s (HTTP %d)" % (domain, r80.status))
+        else:
+            # Weiterleitung da – nimmt sie Unterseiten mit? (sonst landen Links und Lesezeichen auf der Startseite)
+            rs = fetch(domain, ip80 or ip, "/ubusec-pfadtest", "http")
+            sl = rs.h("location") if rs is not None else ""
+            if rs is not None and rs.status in (301, 302, 307, 308) and sl.startswith("https://") \
+                    and "ubusec-pfadtest" not in sl and not provider_host(domain):
+                agg("NIEDRIG", "HTTP→HTTPS-Weiterleitung verwirft Unterseiten ({domains})",
+                    "%s (/ubusec-pfadtest → %s)" % (domain, sl[:120]))
 
     # --- Startseite und Header (einer Weiterleitung auf dieselbe Domain folgen) ---
     r = fetch(domain, ip, "/")
