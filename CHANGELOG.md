@@ -4,6 +4,8 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
 
 ## 1.6.10 – unveröffentlicht
 
+- Behoben: Nach „Wieder anzeigen“ bei einem ausgeblendeten Fehlalarm meldete die Einstellungsseite manchmal „Die Liste ist
+  für die Weboberfläche nicht lesbar“ – die neu geschriebene Liste bekam ihre Rechte erst einen Moment zu spät.
 - **CVE-Prüfung ohne Fehlalarme bei behobenen USNs:** Ist das Programm `pro` vorhanden, gleicht ubusec jede von
   OpenSCAP gefundene USN mit `pro fix --dry-run` ab. Meldet Ubuntu sie als behoben oder nicht betroffen, zählt sie
   nicht mehr als offen (eigene Info-Meldung). Typische Ursache der Abweichung: Reste entfernter Pakete (dpkg-Status

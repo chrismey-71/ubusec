@@ -3048,7 +3048,9 @@ process_queue() { # process_queue req|ctl
             /^# per Weboberfl/ { held = $0; next }
             $0 == p { next }
             { print }
-            END { if (held != "") print held }' "$IGNORE_FILE" >"$IGNORE_FILE.tmp" && mv -f "$IGNORE_FILE.tmp" "$IGNORE_FILE"
+            END { if (held != "") print held }' "$IGNORE_FILE" >"$IGNORE_FILE.tmp" \
+            && chown root:"$(grp)" "$IGNORE_FILE.tmp" && chmod 640 "$IGNORE_FILE.tmp" \
+            && mv -f "$IGNORE_FILE.tmp" "$IGNORE_FILE"   # Rechte vor dem Austausch – die Weboberfläche liest sofort
           audit "IGNORE ENTFERNT $user: $pattern"
         fi
         ensure_dirs ;;
