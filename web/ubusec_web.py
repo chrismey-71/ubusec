@@ -326,6 +326,55 @@ FIX_TEXT = {
                 "ausführt, und testet ihn einmal. Nur wenn das klappt, ergänzt ubusec in {t} "
                 "define('DISABLE_WP_CRON', true); – WordPress prüft dann nicht mehr bei jedem Seitenaufruf. "
                 "„Rückgängig machen“ stellt Crontab und wp-config.php wieder her."),
+    "wp-cache": ("PHP-Ausführung im Cache-Ordner sperren",
+                 "Ergänzt {t}/.htaccess (oder legt sie an) mit einer Sperre für .php-Dateien. Zwischengespeicherte Seiten, "
+                 "CSS und JS bleiben abrufbar."),
+    "wp-debug": ("Fehlermeldungen nicht mehr öffentlich anzeigen",
+                 "Setzt in {t} define('WP_DEBUG_DISPLAY', false);. Ist WP_DEBUG an, werden Fehler weiter protokolliert, "
+                 "Besucher sehen sie aber nicht mehr. PHP prüft die Datei, ubusec testet danach die Website."),
+    "wp-salts": ("Sicherheitsschlüssel neu erzeugen",
+                 "Ersetzt in {t} die acht Schlüssel AUTH_KEY … NONCE_SALT durch neue Zufallswerte (fehlende werden ergänzt). "
+                 "Alle angemeldeten Benutzer werden einmal abgemeldet – auch du im Backend."),
+    "wp-author": ("Autorenscan sperren",
+                  "Setzt ganz oben in {t}/.htaccess eine Regel: /?author=1 usw. antwortet mit 403 statt auf die Autorenseite "
+                  "mit dem Anmeldenamen weiterzuleiten. Das Backend (wp-admin) bleibt unberührt."),
+    "cfg-chmod": ("Konfigurationsdatei schützen",
+                  "Nimmt allen anderen Benutzern des Servers die Leserechte an {t} (z. B. 644 → 640). Besitzer und Gruppe "
+                  "behalten ihre Rechte; ubusec testet danach die Website."),
+    "nc-perms": ("Besitzer und Schreibrechte für den Updater richten",
+                 "Gibt im Nextcloud-Programmordner {t} alle Dateien dem Benutzer, dem config.php gehört, und macht "
+                 "schreibgeschützte Dateien für ihn beschreibbar. Der Datenordner bleibt unberührt. Die alten Werte werden "
+                 "gemerkt – „Rückgängig machen“ stellt sie wieder her."),
+    "nc-debug": ("Debug-Modus von Nextcloud abschalten",
+                 "Führt als Nextcloud-Benutzer occ config:system:set debug --value=false aus. config.php wird vorher gesichert."),
+    "https-redirect": ("HTTP auf HTTPS umleiten",
+                       "Legt in Virtualmin für {t} eine Weiterleitung nur für die unverschlüsselte Seite an (301, Unterseiten "
+                       "werden mitgenommen, /.well-known bleibt für Let's Encrypt frei) und prüft sie mit einem Aufruf."),
+    "postfix-tls": ("Mail-Anmeldung nur verschlüsselt",
+                    "Setzt smtpd_tls_auth_only = yes (Passwörter nur über verschlüsselte Verbindungen) und, falls nötig, "
+                    "smtp_tls_security_level = may (Versand verschlüsselt, wenn der andere Server es kann). Prüft mit "
+                    "postfix check und lädt Postfix neu."),
+    "postfix-rbl": ("Ergebnisfilter für Spamhaus ergänzen",
+                    "Hängt an jede Spamhaus-Sperrliste =127.0.0.[2..11] an. Dann zählen nur echte Treffer – Fehlerantworten "
+                    "(z. B. wenn Spamhaus Abfragen über öffentliche DNS-Server ablehnt) führen nicht mehr zum Abweisen von Mails."),
+    "f2b-collabora": ("fail2ban gegen die Collabora-Angriffe einrichten",
+                      "Legt Filter und Jail collabora-proxy an (passend zur Firewall), prüft die Konfiguration, lädt fail2ban "
+                      "neu und sperrt die Angreifer aus den Zugriffsprotokollen gleich für eine Woche."),
+    "f2b-mail": ("fail2ban für die Mail-Anmeldung einschalten",
+                 "Schaltet die mitgelieferten Jails postfix-sasl und dovecot ein (Datei /etc/fail2ban/jail.d/ubusec-mail.conf), "
+                 "prüft die Konfiguration und lädt fail2ban neu."),
+    "unattended": ("Automatische Sicherheitsupdates einschalten",
+                   "Installiert bei Bedarf unattended-upgrades, setzt in /etc/apt/apt.conf.d/20auto-upgrades die beiden "
+                   "Schalter auf 1 und aktiviert die apt-Timer. Es werden nur Sicherheitsupdates automatisch eingespielt."),
+    "freshclam": ("ClamAV-Signaturdienst einschalten",
+                  "Aktiviert clamav-freshclam und startet ihn – die Virensignaturen werden sofort und künftig mehrmals täglich "
+                  "aktualisiert."),
+    "svc-restart": ("Dienste neu starten",
+                    "Startet die Dienste neu, die noch alte Bibliotheken nutzen. dbus, systemd-logind, ssh und ubusec selbst "
+                    "werden bewusst ausgelassen – sie erledigen sich beim nächsten Neustart des Servers. Websites oder Mail "
+                    "sind dabei ein paar Sekunden nicht erreichbar."),
+    "proc-restart": ("Neu starten",
+                     "Beendet die alte Version von {t} bzw. startet den Dienst neu, damit die aktualisierte Programmdatei läuft."),
     "sysctl": ("Kernel-Parameter härten",
                "Schreibt die empfohlenen Werte nach /etc/sysctl.d/99-ubusec.conf und setzt sie sofort. IP-Weiterleitung "
                "(für Docker/VPN) bleibt unberührt."),
@@ -380,7 +429,7 @@ def fix_specs(f, report):
         fid = hashlib.sha256(("%s|%s" % (kind, target)).encode()).hexdigest()[:16]
         title, text = FIX_TEXT[kind]
         out.append({"kind": kind, "target": target, "domain": domain, "id": fid, "title": title,
-                    "text": text.format(t=target)})
+                    "text": text.format(t=target), "noundo": kind in ("svc-restart", "proc-restart")})
     for d in det:
         m = re.match(r"^Befehl: sudo chmod 640 (/\S+/wp-config\.php)$", d)
         if m and "wp-config.php für alle" in msg:
@@ -391,6 +440,35 @@ def fix_specs(f, report):
         m = re.search(r"tee -a (/\S+/wp-content/uploads)/\.htaccess$", d)
         if m and "Upload-Ordner" in msg:
             add("wp-uploads", m.group(1))
+        m = re.search(r"tee -a (/\S+/wp-content/cache)/\.htaccess$", d)
+        if m and "Cache-Ordner" in msg:
+            add("wp-cache", m.group(1))
+        m = re.match(r"^Konfiguration: (/\S+/wp-config\.php)$", d)
+        if m and "WordPress: Debug-Modus" in msg:
+            add("wp-debug", m.group(1))
+        if m and "Sicherheitsschlüssel" in msg:
+            add("wp-salts", m.group(1))
+        m = re.match(r"^Konfiguration: (/\S+/config/config\.php)$", d)
+        if m and "Nextcloud: Debug-Modus" in msg:
+            add("nc-debug", m.group(1))
+        m = re.match(r"^Autorenscan sperren in: (/\S+)$", d)
+        if m:
+            add("wp-author", m.group(1))
+        m = re.match(r"^Nextcloud-Ordner: (/\S+)$", d)
+        if m and "Nextcloud-Update wird scheitern" in msg:
+            add("nc-perms", m.group(1))
+        if re.fullmatch(r"/\S+/(config/config\.php|app/config/local\.php)", d) and re.search(r"(Nextcloud: config\.php|Mautic: local\.php) .*lesbar", msg):
+            add("cfg-chmod", d)
+        m = re.match(r"^([A-Za-z0-9.-]+\.[A-Za-z]{2,}) \(HTTP \d+\)$", d)
+        if m and msg.startswith("HTTP leitet nicht auf HTTPS um ("):
+            add("https-redirect", m.group(1), m.group(1))
+        m = re.match(r"^PID \d+: (/\S+) \(Benutzer [^,]+, .*Dienst ([A-Za-z0-9@_.-]+\.service)\)$", d)
+        if m and "Nextcloud-Hilfsprogramm" in msg and not any(x["target"] == m.group(2) for x in out):
+            add("proc-restart", m.group(2))
+        m = re.search(r"\(Benutzer ([a-z_][a-z0-9_-]{0,31})\)$", d)
+        if m and "Collabora Online läuft nach einem App-Update" in msg and m.group(1) != "root" \
+                and not any(x["target"] == "collabora:" + m.group(1) for x in out):
+            add("proc-restart", "collabora:" + m.group(1))
         m = re.match(r"^([A-Za-z0-9.-]+)(?:/\S*)?: in (/\S+/wp-config\.php) – Cronjob für ", d)
         if m and "wp-cron" in msg:
             add("wp-cron", m.group(2), m.group(1))
@@ -403,6 +481,21 @@ def fix_specs(f, report):
         for d in det:
             if re.fullmatch(r"/[A-Za-z0-9._/@+:-]{1,300}", d):
                 add("sticky", d)
+    if msg.startswith("Angriffsversuche auf die Lücke im Built-in CODE Server"):
+        add("f2b-collabora", "fail2ban")
+    if msg.startswith("fail2ban schützt die Mail-Anmeldung nicht"):
+        add("f2b-mail", "fail2ban")
+    if mod == "updates" and msg.startswith("Automatische Sicherheitsupdates (unattended-upgrades) nicht aktiv"):
+        add("unattended", "apt")
+    if re.match(r"ClamAV-(Signaturdienst \(clamav-freshclam\) läuft nicht|Virensignaturen (veraltet|fehlen))", msg):
+        add("freshclam", "clamav")
+    if mod == "updates" and re.search(r"Dienste laufen noch mit alten", msg):
+        add("svc-restart", "services")
+    if mod == "mail" and re.match(r"(Anmeldung \(SMTP-AUTH\) auch ohne Verschlüsselung|Versand an andere Server unverschlüsselt)", msg):
+        add("postfix-tls", "postfix")
+    if mod == "mail" and re.match(r"(Spamhaus antwortet mit Fehlercode|Sperrliste ohne Ergebnisfilter)", msg) and \
+            any("spamhaus" in d.lower() for d in det):
+        add("postfix-rbl", "postfix")
     if mod == "config" and "Kernel-Parameter (sysctl) nicht gehärtet" in msg:
         add("sysctl", "kernel")
     if mod == "config" and msg.startswith("SSH: Root-Login mit Passwort erlaubt"):
@@ -442,7 +535,9 @@ def fix_specs(f, report):
             if not any(x["kind"] == "wp-archive-block" and x["target"] == dd for x in out):
                 add("wp-archive-block", dd, last_host)
     for x in out:
-        if not (re.fullmatch(r"/(home|var/www|srv|etc/php)/[A-Za-z0-9._/@+:-]{1,300}|rpcbind|kernel|sshd|postfix|bind", x["target"])
+        if not (re.fullmatch(r"/(home|var/www|srv|etc/php)/[A-Za-z0-9._/@+:-]{1,300}|rpcbind|kernel|sshd|postfix|bind|fail2ban|apt|"
+                             r"clamav|services|collabora:[a-z_][a-z0-9_-]{0,31}|[A-Za-z0-9@_.-]{1,80}\.service", x["target"])
+                or (x["kind"] == "https-redirect" and re.fullmatch(r"[A-Za-z0-9.-]{3,253}", x["target"]))
                 or (x["kind"] == "sticky" and re.fullmatch(r"/[A-Za-z0-9._/@+:-]{1,300}", x["target"]))):
             x["blocked"] = True   # Pfad mit Sonderzeichen – nur von Hand
     return [x for x in out if not x.get("blocked")]

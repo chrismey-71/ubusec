@@ -114,11 +114,11 @@
           <form method="post" action="{{ url_for('fix_start') }}" class="inline">
             <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="report" value="{{ r.id }}">
             <input type="hidden" name="idx" value="{{ f.idx }}"><input type="hidden" name="n" value="{{ loop.index0 }}">
-            {% if res and res.status == 'applied' %}
+            {% if res and res.status == 'applied' and not res.noundo %}
               <button class="btn btn-quiet" name="op" value="undo" data-confirm="Änderung zurücknehmen und den vorherigen Zustand wiederherstellen?">Rückgängig machen</button>
               <span class="small muted">Der Punkt verschwindet beim nächsten Prüflauf dieses Bereichs.</span>
             {% else %}
-              <button class="btn" name="op" value="apply" data-confirm="{{ x.title }}{% if x.domain %} für {{ x.domain }}{% endif %} jetzt ändern? Vorher wird gesichert; „Rückgängig machen“ ist danach möglich.">Jetzt ändern</button>
+              <button class="btn" name="op" value="apply" data-confirm="{{ x.title }}{% if x.domain %} für {{ x.domain }}{% endif %} jetzt ausführen?{% if x.noundo %} Ein Neustart lässt sich nicht zurücknehmen.{% else %} Vorher wird gesichert; „Rückgängig machen“ ist danach möglich.{% endif %}">{{ 'Jetzt ausführen' if x.noundo else 'Jetzt ändern' }}</button>
             {% endif %}
           </form>
         {% endif %}

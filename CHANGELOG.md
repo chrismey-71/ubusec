@@ -19,6 +19,24 @@ Alle nennenswerten Änderungen an ubusec. Versionen folgen dem Schema MAJOR.MINO
   an (alle 5 Minuten, mit der PHP-Version der Domain; mit wp-cli `wp cron event run --due-now`, sonst `wp-cron.php`),
   führt ihn einmal zur Probe aus und ergänzt erst danach `define('DISABLE_WP_CRON', true);` in wp-config.php.
   Schlägt der Probelauf fehl, bleibt alles unverändert. „Rückgängig machen“ stellt Crontab und wp-config.php wieder her.
+- **17 neue Korrekturen auf Knopfdruck** (jeweils mit Sicherung, Prüfung und „Rückgängig machen“, außer bei Neustarts):
+  - fail2ban gegen die Collabora-Angriffe einrichten – Filter und Jail (passend zu firewalld bzw. nftables), Test mit
+    `fail2ban-client -t`, bekannte Angreifer aus den Zugriffsprotokollen werden sofort für eine Woche gesperrt.
+  - fail2ban für die Mail-Anmeldung: Jails `postfix-sasl` und `dovecot` einschalten.
+  - Dienste mit alten Bibliotheken neu starten (ohne dbus, systemd-logind, ssh und ubusec selbst).
+  - Nextcloud-Hilfsprogramm (z. B. notify_push) bzw. alte Collabora-Version nach einem App-Update neu starten.
+  - Automatische Sicherheitsupdates einschalten (`20auto-upgrades`, apt-Timer).
+  - ClamAV-Signaturdienst `clamav-freshclam` einschalten.
+  - Nextcloud `config.php` und Mautic `local.php` vor anderen Benutzern schützen.
+  - Nextcloud-Updater vorbereiten: Besitzer und Schreibrechte im Programmordner richten (Datenordner unberührt,
+    alte Werte werden zum Zurücknehmen gemerkt).
+  - Debug-Modus abschalten: Nextcloud (`occ config:system:set debug false`) und WordPress (`WP_DEBUG_DISPLAY false`).
+  - WordPress: PHP im Cache-Ordner sperren, Sicherheitsschlüssel neu erzeugen, Autorenscan sperren (Backend bleibt frei).
+  - HTTP→HTTPS-Weiterleitung über Virtualmin anlegen und mit einem Aufruf prüfen.
+  - Postfix: Anmeldung nur verschlüsselt (`smtpd_tls_auth_only`), verschlüsselter Versand (`smtp_tls_security_level = may`).
+  - Postfix: Ergebnisfilter `=127.0.0.[2..11]` für Spamhaus-Sperrlisten.
+- Behoben: Der Knopf „wp-cron über einen Cronjob ausführen“ wurde vom Dienst abgelehnt (fehlte in der Liste der
+  erlaubten Korrekturen).
 
 - **Kein Einbruchsalarm mehr nach Updates von Nextcloud-Apps mit eigenem Programm (z. B. notify_push).** Das Update
   ersetzt die Programmdatei, der laufende Prozess zeigt dann auf die alte, gelöschte Version – bisher „Prozesse laufen

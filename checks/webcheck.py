@@ -1043,6 +1043,7 @@ def check_wordpress(path, vh):
     if re.search(r"define\(\s*['\"]WP_DEBUG['\"]\s*,\s*true", c, re.I) and \
             not re.search(r"define\(\s*['\"]WP_DEBUG_DISPLAY['\"]\s*,\s*false", c, re.I):
         agg("MITTEL", "WordPress: Debug-Modus zeigt Fehler öffentlich an", label)
+        agg("MITTEL", "WordPress: Debug-Modus zeigt Fehler öffentlich an", "Konfiguration: %s" % cfg)
     if c and not re.search(r"define\(\s*['\"]DISALLOW_FILE_EDIT['\"]\s*,\s*true", c, re.I):
         agg("NIEDRIG", "WordPress: Datei-Editor im Backend aktiv", label)
         agg("NIEDRIG", "WordPress: Datei-Editor im Backend aktiv",
@@ -1071,6 +1072,7 @@ def check_wordpress(path, vh):
         if weak:
             agg("MITTEL", "WordPress: Sicherheitsschlüssel fehlen oder sind Platzhalter", "%s – %s (%s)" % (
                 label, ", ".join(weak[:3]) + (" …" if len(weak) > 3 else ""), cfg))
+            agg("MITTEL", "WordPress: Sicherheitsschlüssel fehlen oder sind Platzhalter", "Konfiguration: %s" % cfg)
     # Cache-Ordner von Cache-Plugins: dort darf kein PHP ausgeführt werden (gleiche Regel wie für uploads)
     cache = os.path.join(path, "wp-content", "cache")
     if os.path.isdir(cache) and not re.search(r"(?i)(php_flag\s+engine\s+off|Require all denied|Deny from all|SetHandler\s+none)",
@@ -1111,6 +1113,7 @@ def check_wordpress(path, vh):
             m = re.search(r"/author/([^/?#]+)", a1.h("location"))
             if m:
                 agg("NIEDRIG", "WordPress: Benutzernamen öffentlich auslesbar", "%s (über /?author=1 → /author/%s/)" % (label, m.group(1)))
+                agg("NIEDRIG", "WordPress: Benutzernamen öffentlich auslesbar", "Autorenscan sperren in: %s" % path)
         x = fetch(dom, ip, base + "/xmlrpc.php", "https", "POST",
                   b"<?xml version='1.0'?><methodCall><methodName>system.listMethods</methodName></methodCall>", ctype="text/xml")
         if x and x.status == 200 and b"<methodResponse>" in x.body and b"wp." in x.body:
@@ -1243,6 +1246,7 @@ def check_nextcloud(path, vh):
     cfg = read(os.path.join(path, "config", "config.php"))
     if re.search(r"'debug'\s*=>\s*true", cfg):
         agg("MITTEL", "Nextcloud: Debug-Modus aktiv", label)
+        agg("MITTEL", "Nextcloud: Debug-Modus aktiv", "Konfiguration: %s" % os.path.join(path, "config", "config.php"))
     if world_readable(os.path.join(path, "config", "config.php")):
         agg("MITTEL", "Nextcloud: config.php für alle Benutzer des Servers lesbar", os.path.join(path, "config", "config.php"))
     dm = re.search(r"'datadirectory'\s*=>\s*'([^']+)'", cfg)
@@ -1268,6 +1272,7 @@ def check_nextcloud(path, vh):
         if readonly:
             det += ["schreibgeschützt: %s" % rel(x) for x in readonly[:4]]
             det.append("Befehl: sudo -u %s find %s %s! -writable ! -type l -exec chmod u+w {} +" % (cu, path, prune))
+        det.append("Nextcloud-Ordner: %s" % path)
         add("MITTEL", "Nextcloud-Update wird scheitern: Dateien im Programmordner nicht beschreibbar", *det)
     usr = owner(os.path.join(path, "occ"))
     if usr and usr != "root" and shutil_which("php"):

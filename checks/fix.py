@@ -9,6 +9,22 @@ Schutz vor dem Aussperren):
   wp-uploads     PHP-Ausführung im Upload-Ordner per .htaccess sperren
   wp-xmlrpc      xmlrpc.php per .htaccess sperren (ganz oben, außerhalb der Blöcke von WordPress/Wordfence)
   wp-cron        wp-cron über einen Cronjob des Website-Benutzers (alle 5 Minuten) statt bei Seitenaufrufen
+  wp-cache       PHP-Ausführung im Cache-Ordner wp-content/cache sperren
+  wp-debug       WP_DEBUG_DISPLAY auf false (Fehlermeldungen nicht mehr öffentlich)
+  wp-salts       Sicherheitsschlüssel in wp-config.php neu erzeugen
+  wp-author      Autorenscan (/?author=N) per .htaccess sperren
+  cfg-chmod      config.php (Nextcloud) bzw. local.php (Mautic) auf 640
+  nc-perms       Besitzer/Schreibrechte im Nextcloud-Programmordner für den Updater richten
+  nc-debug       Debug-Modus von Nextcloud abschalten
+  https-redirect HTTP→HTTPS-Weiterleitung über Virtualmin anlegen
+  postfix-tls    smtpd_tls_auth_only = yes, smtp_tls_security_level = may
+  postfix-rbl    Ergebnisfilter =127.0.0.[2..11] für Spamhaus-Sperrlisten
+  f2b-collabora  fail2ban-Filter und -Jail gegen Angriffe auf den Built-in CODE Server
+  f2b-mail       fail2ban-Jails postfix-sasl und dovecot einschalten
+  unattended     automatische Sicherheitsupdates einschalten
+  freshclam      ClamAV-Signaturdienst einschalten
+  svc-restart    Dienste mit alten Bibliotheken neu starten (ohne dbus, logind, ssh)
+  proc-restart   Nextcloud-Hilfsprogramm bzw. Collabora nach App-Update neu starten
   svc-rpcbind    rpcbind abschalten (nur wenn kein NFS genutzt wird)
 Vor jeder Änderung wird gesichert. Bei Website-Änderungen wird die Startseite vorher und nachher abgerufen;
 liefert sie danach einen Serverfehler, nimmt fix.py die Änderung sofort selbst zurück.
@@ -36,6 +52,36 @@ ARCHIVE_BLOCK = ('# ubusec: mitgelieferte Archive nicht über das Web ausliefern
 XMLRPC_BLOCK = ('# ubusec: XML-RPC sperren (Passwort-Raten); vor den Blöcken von WordPress/Wordfence\n'
                 '<Files xmlrpc.php>\n  Require all denied\n</Files>\n\n')
 FILEEDIT_LINE = "define('DISALLOW_FILE_EDIT', true); // ubusec: Datei-Editor im Backend abgeschaltet\n"
+AUTHOR_BLOCK = ('# ubusec: Autorenscan sperren (/?author=N verrät Anmeldenamen); das Backend bleibt frei\n'
+                '<IfModule mod_rewrite.c>\n  RewriteEngine On\n  RewriteCond %{REQUEST_URI} !/wp-admin/ [NC]\n'
+                '  RewriteCond %{QUERY_STRING} (^|&)author=[0-9]+ [NC]\n  RewriteRule ^ - [F,L]\n</IfModule>\n\n')
+WP_SALT_KEYS = ("AUTH_KEY", "SECURE_AUTH_KEY", "LOGGED_IN_KEY", "NONCE_KEY",
+                "AUTH_SALT", "SECURE_AUTH_SALT", "LOGGED_IN_SALT", "NONCE_SALT")
+F2B_CODE_FILTER = """# ubusec: Angriffe auf den Built-in CODE Server (Nextcloud Office, CVE-2026-110447)
+[Definition]
+failregex = ^<HOST> \\S+ \\S+ \\[[^\\]]*\\] "(?=[^"]*richdocumentscode/proxy\\.php)(?=[^"]*(?:\\$\\(|\\$\\{IFS\\}|%%24%%28|\\.\\./|%%2e%%2e))[A-Z]+ 
+            ^<HOST> \\S+ \\S+ \\[[^\\]]*\\] "[A-Z]+ [^"]*richdocumentscode/(?:CyRoute_|shx|shrf)[^"/]*\\.php
+ignoreregex =
+"""
+F2B_CODE_JAIL = """# ubusec: Angriffe auf den Built-in CODE Server sperren
+[collabora-proxy]
+enabled   = true
+port      = http,https
+filter    = collabora-proxy
+logpath   = /var/log/virtualmin/*_access_log
+backend   = auto
+maxretry  = 1
+findtime  = 1d
+bantime   = 1w
+"""
+F2B_MAIL_JAIL = """# ubusec: Rateversuche auf Postfach-Passwörter bremsen
+[postfix-sasl]
+enabled = true
+
+[dovecot]
+enabled = true
+"""
+CODE_ATTACK_RX = re.compile(r'^(\S+) .*"[A-Z]+ ([^" ]*richdocumentscode/(?:proxy\.php[^" ]*|(?:CyRoute_|shx|shrf)[^" ]*\.php)[^" ]*)')
 WPCRON_LINE = "define('DISABLE_WP_CRON', true); // ubusec: wp-cron läuft über einen Cronjob (crontab -u <benutzer> -l)\n"
 
 
@@ -113,6 +159,25 @@ def restore(changes):
             if not os.path.exists(c["moved"]):
                 shutil.move(c["to"], c["moved"])
             continue
+        if "perms" in c:
+            for path, uid, gid, mode in reversed(c["perms"]):
+                try:
+                    os.lchown(path, uid, gid)
+                    if not os.path.islink(path):
+                        os.chmod(path, mode)
+                except OSError:
+                    pass
+            continue
+        if "virtualmin_redirect" in c:
+            run(["virtualmin", "delete-redirect", "--domain", c["virtualmin_redirect"], "--path", "/"], 60)
+            continue
+        if "svc_state" in c:
+            svc, en, act = c["svc_state"]
+            if en != "enabled":
+                run(["systemctl", "disable", svc], 30)
+            if act != "active":
+                run(["systemctl", "stop", svc], 60)
+            continue
         if "crontab_user" in c:
             u = c["crontab_user"]
             if c.get("crontab_old") is None:
@@ -121,7 +186,11 @@ def restore(changes):
                 subprocess.run(["crontab", "-u", u, "-"], input=c["crontab_old"], text=True, capture_output=True, timeout=20)
             continue
         if "postconf" in c:
-            run(["postconf", "-e"] + ["%s = %s" % (k, v) for k, v in c["postconf"].items()], 20)
+            setv = {k: v for k, v in c["postconf"].items() if v.strip()}
+            if setv:
+                run(["postconf", "-e"] + ["%s = %s" % (k, v) for k, v in setv.items()], 20)
+            for k in [k for k, v in c["postconf"].items() if not v.strip()]:
+                run(["postconf", "-X", k], 20)
             run(["systemctl", "reload", "postfix"], 30)
             continue
         if "file" not in c:
@@ -148,6 +217,8 @@ def reload_after(kind):
     elif kind == "bind-version":
         if run(["systemctl", "reload", "named"], 30)[0] != 0:
             run(["systemctl", "reload", "bind9"], 30)
+    elif kind in ("f2b-collabora", "f2b-mail"):
+        run(["fail2ban-client", "reload"], 60)
     elif kind == "php-ini":
         for svc in glob.glob("/lib/systemd/system/php*-fpm.service") + glob.glob("/usr/lib/systemd/system/php*-fpm.service"):
             run(["systemctl", "reload", os.path.basename(svc)], 30)
@@ -315,6 +386,401 @@ def do_wp_cron(target, fdir, changes):
         return "wp-cron ist bereits auf einen Cronjob umgestellt – nichts zu tun.", []
     return ("wp-cron läuft jetzt alle 5 Minuten als %s über die Kommandozeile (Probelauf erfolgreich) statt bei "
             "Seitenaufrufen." % user), lines_out
+
+
+def do_wp_cache(target, fdir, changes):
+    d = safe_path(target)
+    if not d.rstrip("/").endswith("/wp-content/cache") or not os.path.isdir(d):
+        raise Refuse("Kein Cache-Ordner von WordPress")
+    if not os.path.isfile(os.path.join(d.rsplit("/wp-content/", 1)[0], "wp-settings.php")):
+        raise Refuse("Kein WordPress-Ordner")
+    ht = os.path.join(d, ".htaccess")
+    txt = read(ht)
+    if re.search(r"(?i)(php_flag\s+engine\s+off|Require all denied|Deny from all|SetHandler\s+none)", txt):
+        return "Cache-Ordner ist bereits gesperrt – nichts zu tun.", []
+    block = UPLOAD_BLOCK.replace("Upload-Ordner", "Cache-Ordner")
+    backup(fdir, ht, changes)
+    write_like(ht, (txt + ("\n" if txt and not txt.endswith("\n") else "") + block), ref_dir_owner=d)
+    return "%s %s" % (ht, "ergänzt" if txt else "angelegt"), ["+ " + l for l in block.splitlines()]
+
+
+def wp_config_target(target):
+    p = safe_path(target)
+    if os.path.basename(p) != "wp-config.php":
+        raise Refuse("Nur wp-config.php")
+    wp_root_of(p)
+    return p
+
+
+def php_lint(p):
+    if shutil.which("php") and run(["php", "-l", p], 30)[0] != 0:
+        raise Refuse("PHP meldet nach der Änderung einen Syntaxfehler – zurückgenommen.")
+
+
+def do_wp_debug(target, fdir, changes):
+    p = wp_config_target(target)
+    txt = read(p)
+    rx = re.compile(r"define\(\s*['\"]WP_DEBUG_DISPLAY['\"]\s*,\s*[^)]*\)\s*;", re.I)
+    if re.search(r"define\(\s*['\"]WP_DEBUG_DISPLAY['\"]\s*,\s*false", txt, re.I):
+        return "WP_DEBUG_DISPLAY ist bereits false – nichts zu tun.", []
+    if rx.search(txt):
+        backup(fdir, p, changes)
+        write_like(p, rx.sub("define('WP_DEBUG_DISPLAY', false); // ubusec", txt, count=1))
+        php_lint(p)
+        return "WP_DEBUG_DISPLAY in %s auf false gesetzt" % p, ["WP_DEBUG_DISPLAY → false"]
+    n = wp_insert_define(p, "define('WP_DEBUG_DISPLAY', false); // ubusec: Fehlermeldungen nicht öffentlich anzeigen", fdir, changes)
+    return "In %s vor Zeile %d eingefügt – Fehler werden weiter protokolliert, aber Besuchern nicht mehr gezeigt." % (p, n), \
+        ["+ define('WP_DEBUG_DISPLAY', false);"]
+
+
+def do_wp_salts(target, fdir, changes):
+    import secrets
+    import string
+    p = wp_config_target(target)
+    txt = read(p)
+    if re.search(r"(?i)(require|include)[^;]*salt", txt):
+        raise Refuse("Die Schlüssel stehen in einer eigenen Datei (require …salt…) – bitte dort ändern.")
+    chars = string.ascii_letters + string.digits + "!#%&()*+,-.:;<=>?@[]^_{|}~"
+    backup(fdir, p, changes)
+    new, done, missing = txt, [], []
+    for k in WP_SALT_KEYS:
+        val = "".join(secrets.choice(chars) for _ in range(64))
+        rx = re.compile(r"define\(\s*['\"]%s['\"]\s*,\s*(['\"]).*?\1\s*\)\s*;" % k, re.S)
+        if rx.search(new):
+            new = rx.sub(lambda m: "define( '%s', '%s' );" % (k, val), new, count=1)
+            done.append(k)
+        else:
+            missing.append("define( '%s', '%s' );" % (k, val))
+    write_like(p, new)
+    if missing:
+        lines = read(p).splitlines(keepends=True)
+        idx = next((i for i, l in enumerate(lines) if re.search(r"That's all, stop editing|Das war's, Schluss mit dem Bearbeiten|require_once\s*\(?\s*ABSPATH", l, re.I)), None)
+        if idx is None:
+            raise Refuse("Keine passende Stelle für die fehlenden Schlüssel gefunden – bitte von Hand ergänzen.")
+        lines[idx:idx] = ["/* ubusec: Sicherheitsschlüssel */\n"] + [m + "\n" for m in missing] + ["\n"]
+        write_like(p, "".join(lines))
+    php_lint(p)
+    return ("%d Sicherheitsschlüssel in %s neu erzeugt – alle Benutzer werden einmal abgemeldet." % (len(WP_SALT_KEYS), p),
+            ["neu: " + k for k in done] + ["ergänzt: " + m.split("'")[1] for m in missing])
+
+
+def do_wp_author(target, fdir, changes):
+    root = wp_root_of(safe_path(target))
+    ht = os.path.join(root, ".htaccess")
+    txt = read(ht)
+    if re.search(r"(?i)QUERY_STRING[^\n]*author", txt):
+        return "Der Autorenscan ist in der .htaccess bereits geregelt – nichts zu tun.", []
+    backup(fdir, ht, changes)
+    write_like(ht, AUTHOR_BLOCK + txt, ref_dir_owner=root)
+    return "%s: Sperre ganz oben eingefügt (/?author=N antwortet mit 403, das Backend bleibt frei)" % ht, \
+        ["+ " + l for l in AUTHOR_BLOCK.strip().splitlines()]
+
+
+def do_cfg_chmod(target, fdir, changes):
+    p = safe_path(target)
+    ok = (p.endswith("/config/config.php") and os.path.isfile(os.path.join(os.path.dirname(os.path.dirname(p)), "occ"))) or \
+         (p.endswith("/app/config/local.php") and os.path.isdir(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(p))), "app")))
+    if not ok:
+        raise Refuse("Nur config.php von Nextcloud oder local.php von Mautic")
+    old = stat.S_IMODE(os.stat(p).st_mode)
+    if old & 0o007 == 0:
+        return "Die Datei ist bereits nicht für alle lesbar (Rechte %o) – nichts zu tun." % old, []
+    changes.append({"file": p, "chmod_only": True, "mode": old})
+    os.chmod(p, old & ~0o007)
+    return "Rechte von %s: %o → %o" % (p, old, stat.S_IMODE(os.stat(p).st_mode)), []
+
+
+def nc_root(target):
+    d = safe_path(target)
+    if d.endswith("/config/config.php"):
+        d = os.path.dirname(os.path.dirname(d))
+    if not (os.path.isfile(os.path.join(d, "occ")) and os.path.isfile(os.path.join(d, "config", "config.php"))):
+        raise Refuse("Kein Nextcloud-Ordner: %s" % target)
+    return d
+
+
+def do_nc_perms(target, fdir, changes):
+    d = nc_root(target)
+    st = os.stat(os.path.join(d, "config", "config.php"))
+    if st.st_uid == 0:
+        raise Refuse("config.php gehört root – bitte zuerst klären, welchem Benutzer die Nextcloud gehört.")
+    m = re.search(r"'datadirectory'\s*=>\s*'([^']+)'", read(os.path.join(d, "config", "config.php")))
+    skip = os.path.realpath(m.group(1)) if m else None
+    rec, n_own, n_w = [], 0, 0
+    entry = {"perms": rec}
+    changes.append(entry)
+    for root, dirs, files in os.walk(d):
+        dirs[:] = [x for x in dirs if not (skip and os.path.realpath(os.path.join(root, x)) == skip)]
+        for name in dirs + files:
+            p = os.path.join(root, name)
+            try:
+                ls = os.lstat(p)
+            except OSError:
+                continue
+            fix_own = ls.st_uid != st.st_uid
+            fix_w = not stat.S_ISLNK(ls.st_mode) and not (ls.st_mode & 0o200)
+            if not (fix_own or fix_w):
+                continue
+            rec.append([p, ls.st_uid, ls.st_gid, stat.S_IMODE(ls.st_mode)])
+            if fix_own:
+                os.lchown(p, st.st_uid, st.st_gid)
+                n_own += 1
+            if fix_w:
+                os.chmod(p, stat.S_IMODE(ls.st_mode) | 0o200)
+                n_w += 1
+    if not rec:
+        changes.remove(entry)
+        return "Alle Dateien gehören bereits dem Nextcloud-Benutzer und sind beschreibbar – nichts zu tun.", []
+    return ("%d Besitzer und %d Schreibrechte im Programmordner korrigiert (Datenordner unberührt) – der Updater kann "
+            "jetzt alle Dateien ersetzen." % (n_own, n_w)), ["%s: %d Einträge" % (d, len(rec))]
+
+
+def do_nc_debug(target, fdir, changes):
+    d = nc_root(target)
+    cfg = os.path.join(d, "config", "config.php")
+    if not re.search(r"'debug'\s*=>\s*true", read(cfg)):
+        return "Der Debug-Modus ist bereits aus – nichts zu tun.", []
+    try:
+        user = pwd.getpwuid(os.stat(cfg).st_uid).pw_name
+    except KeyError:
+        raise Refuse("Besitzer von config.php unbekannt")
+    backup(fdir, cfg, changes)
+    rc, out = run(["runuser", "-u", user, "--", "php", os.path.join(d, "occ"), "config:system:set", "debug",
+                   "--value=false", "--type=boolean"], 120)
+    if rc != 0:
+        raise Refuse("occ meldet einen Fehler: %s" % out[-200:])
+    if re.search(r"'debug'\s*=>\s*true", read(cfg)):
+        raise Refuse("occ lief, aber config.php enthält weiter 'debug' => true – bitte von Hand prüfen.")
+    return "Debug-Modus von Nextcloud abgeschaltet (occ config:system:set debug false)", ["'debug' => false"]
+
+
+def do_https_redirect(target, fdir, changes):
+    dom = target.lower()
+    if not DOMAIN_RX.fullmatch(dom) or not shutil.which("virtualmin"):
+        raise Refuse("Nur mit Virtualmin und einem gültigen Domainnamen")
+    rc, out = run(["virtualmin", "list-domains", "--name-only"], 60)
+    if dom not in out.split():
+        raise Refuse("%s ist keine Virtualmin-Domain (z. B. ein Alias) – bitte in der Hauptdomain einrichten." % dom)
+    base = ["virtualmin", "create-redirect", "--domain", dom, "--path", "/", "--redirect", "https://%s/" % dom, "--http"]
+    rc, out = run(base + ["--code", "301", "--fix-wellknown"], 120)
+    if rc != 0:                           # ältere Virtualmin-Versionen kennen die beiden Optionen nicht
+        rc, out = run(base, 120)
+    if rc != 0:
+        raise Refuse("Virtualmin: %s" % out[-200:])
+    changes.append({"virtualmin_redirect": dom})
+    time.sleep(2)
+    rc, code = run(["curl", "-s", "-o", "/dev/null", "-w", "%{http_code} %{redirect_url}", "--max-time", "20",
+                    "http://%s/ubusec-test" % dom], 30)
+    if not re.match(r"30[1278] https://", code):
+        raise Refuse("Die Weiterleitung greift nicht (Antwort: %s) – zurückgenommen." % code)
+    return "http://%s leitet jetzt auf https:// weiter (Unterseiten werden mitgenommen, /.well-known bleibt frei)." % dom, \
+        ["Test: http://%s/ubusec-test → %s" % (dom, code)]
+
+
+def postconf_set(changes, want):
+    old = {k: run(["postconf", "-h", k], 10)[1] for k in want}
+    todo = {k: v for k, v in want.items() if old[k].strip() != v}
+    if not todo:
+        return {}
+    changes.append({"postconf": {k: old[k] for k in todo}})
+    run(["postconf", "-e"] + ["%s = %s" % (k, v) for k, v in todo.items()], 20)
+    rc, out = run(["postfix", "check"], 30)
+    if rc != 0:
+        raise Refuse("postfix check meldet einen Fehler: %s" % out[:200])
+    run(["systemctl", "reload", "postfix"], 30)
+    return {k: (old[k], v) for k, v in todo.items()}
+
+
+def do_postfix_tls(target, fdir, changes):
+    if target != "postfix" or not shutil.which("postconf"):
+        raise Refuse("Postfix nicht gefunden")
+    want = {"smtpd_tls_auth_only": "yes"}
+    if run(["postconf", "-h", "smtp_tls_security_level"], 10)[1].strip() not in ("may", "encrypt", "dane", "verify", "secure"):
+        want["smtp_tls_security_level"] = "may"
+    done = postconf_set(changes, want)
+    if not done:
+        return "Die Werte sind bereits gesetzt – nichts zu tun.", []
+    return "Postfix: Anmeldung nur noch verschlüsselt, Versand verschlüsselt, wenn der Gegenserver es kann", \
+        ["%s = %s (vorher: %s)" % (k, v[1], v[0] or "nicht gesetzt") for k, v in done.items()]
+
+
+def do_postfix_rbl(target, fdir, changes):
+    if target != "postfix" or not shutil.which("postconf"):
+        raise Refuse("Postfix nicht gefunden")
+    want = {}
+    for k in ("smtpd_recipient_restrictions", "smtpd_client_restrictions", "smtpd_sender_restrictions",
+              "smtpd_helo_restrictions", "postscreen_dnsbl_sites"):
+        v = run(["postconf", "-h", k], 10)[1].strip()
+        nv = re.sub(r"(\b[a-z0-9.-]*spamhaus\.org)(?![=\w.-])", r"\1=127.0.0.[2..11]", v)
+        if nv != v:
+            want[k] = nv
+    if not want:
+        return "Alle Spamhaus-Sperrlisten haben bereits einen Ergebnisfilter – nichts zu tun.", []
+    done = postconf_set(changes, want)
+    return "Spamhaus-Sperrlisten werten nur noch echte Treffer (127.0.0.2–11), Fehlerantworten nicht mehr", \
+        ["%s = %s" % (k, v[1]) for k, v in done.items()]
+
+
+def f2b_check():
+    if not shutil.which("fail2ban-client"):
+        raise Refuse("fail2ban ist nicht installiert")
+
+
+def do_f2b_collabora(target, fdir, changes):
+    f2b_check()
+    flt, jail = "/etc/fail2ban/filter.d/collabora-proxy.conf", "/etc/fail2ban/jail.d/collabora-proxy.conf"
+    if os.path.exists(jail) and "collabora-proxy" in run(["fail2ban-client", "status"], 20)[1]:
+        return "Die Jail collabora-proxy ist bereits aktiv – nichts zu tun.", []
+    if not glob.glob("/var/log/virtualmin/*_access_log"):
+        raise Refuse("Keine Virtualmin-Zugriffsprotokolle unter /var/log/virtualmin – bitte von Hand einrichten.")
+    jail_txt = F2B_CODE_JAIL
+    if run(["systemctl", "is-active", "firewalld"], 10)[1].strip() == "active":
+        jail_txt += "banaction = firewallcmd-rich-rules\n"
+    for f, t in ((flt, F2B_CODE_FILTER), (jail, jail_txt)):
+        backup(fdir, f, changes)
+        with open(f, "w", encoding="utf-8") as fh:
+            fh.write(t)
+        os.chmod(f, 0o644)
+    rc, out = run(["fail2ban-client", "-t"], 60)
+    if rc != 0:
+        raise Refuse("fail2ban meldet einen Konfigurationsfehler: %s" % out[-300:])
+    run(["fail2ban-client", "reload"], 60)
+    time.sleep(2)
+    if "collabora-proxy" not in run(["fail2ban-client", "status"], 20)[1]:
+        raise Refuse("Die Jail collabora-proxy startet nicht – zurückgenommen.")
+    # Angreifer aus den Protokollen der letzten Zeit gleich sperren (fail2ban liest Altes nicht nach)
+    ips = set()
+    for f in glob.glob("/var/log/virtualmin/*_access_log"):
+        try:
+            with open(f, "rb") as fh:
+                fh.seek(max(0, os.path.getsize(f) - 20_000_000))
+                for line in fh.read().decode("utf-8", "replace").splitlines():
+                    m = CODE_ATTACK_RX.match(line)
+                    if m and (re.search(r"\$\(|\$\{IFS\}|%24%28|\.\./|%2e%2e", m.group(2), re.I) or "proxy.php" not in m.group(2)):
+                        ips.add(m.group(1))
+        except OSError:
+            pass
+    ips = sorted(ip for ip in ips if re.fullmatch(r"[0-9a-fA-F:.]{3,45}", ip))[:200]
+    for ip in ips:
+        run(["fail2ban-client", "set", "collabora-proxy", "banip", ip], 20)
+    lines = ["+ %s" % flt, "+ %s%s" % (jail, " (Sperren über firewalld)" if "firewallcmd" in jail_txt else "")]
+    if ips:
+        lines.append("gesperrt (1 Woche): " + ", ".join(ips[:20]) + (" …" if len(ips) > 20 else ""))
+    return "fail2ban sperrt Angriffe auf den Built-in CODE Server jetzt automatisch (%d bekannte Angreifer sofort gesperrt)." % len(ips), lines
+
+
+def do_f2b_mail(target, fdir, changes):
+    f2b_check()
+    jail = "/etc/fail2ban/jail.d/ubusec-mail.conf"
+    st = run(["fail2ban-client", "status"], 20)[1].lower()
+    if "postfix-sasl" in st and "dovecot" in st:
+        return "Die Jails postfix-sasl und dovecot sind bereits aktiv – nichts zu tun.", []
+    backup(fdir, jail, changes)
+    with open(jail, "w", encoding="utf-8") as fh:
+        fh.write(F2B_MAIL_JAIL)
+    os.chmod(jail, 0o644)
+    rc, out = run(["fail2ban-client", "-t"], 60)
+    if rc != 0:
+        raise Refuse("fail2ban meldet einen Konfigurationsfehler: %s" % out[-300:])
+    run(["fail2ban-client", "reload"], 60)
+    time.sleep(2)
+    st = run(["fail2ban-client", "status"], 20)[1].lower()
+    if "postfix-sasl" not in st or "dovecot" not in st:
+        raise Refuse("Die Jails starten nicht – zurückgenommen.")
+    return "fail2ban sperrt jetzt Adressen, die Postfach-Passwörter raten (SMTP-Anmeldung und IMAP/POP3).", ["+ " + jail]
+
+
+def do_unattended(target, fdir, changes):
+    if target != "apt":
+        raise Refuse("Falsches Ziel")
+    if not os.path.exists("/usr/bin/unattended-upgrade"):
+        rc, out = run(["apt-get", "install", "-y", "-q", "unattended-upgrades"], 600)
+        if rc != 0:
+            raise Refuse("unattended-upgrades ließ sich nicht installieren: %s" % out[-200:])
+    f = "/etc/apt/apt.conf.d/20auto-upgrades"
+    want = 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n'
+    txt = read(f)
+    lines = []
+    if not (re.search(r'Unattended-Upgrade\s+"1"', txt) and re.search(r'Update-Package-Lists\s+"1"', txt)):
+        backup(fdir, f, changes)
+        with open(f, "w", encoding="utf-8") as fh:
+            fh.write("// ubusec: automatische Sicherheitsupdates\n" + want)
+        os.chmod(f, 0o644)
+        lines.append("%s: Update-Package-Lists 1, Unattended-Upgrade 1" % f)
+    for t in ("apt-daily.timer", "apt-daily-upgrade.timer"):
+        en = run(["systemctl", "is-enabled", t], 10)[1].strip()
+        if en not in ("enabled", "static", "alias"):
+            changes.append({"svc_state": [t, en, run(["systemctl", "is-active", t], 10)[1].strip()]})
+            run(["systemctl", "enable", "--now", t], 30)
+            lines.append("%s eingeschaltet" % t)
+    if not lines:
+        return "Automatische Sicherheitsupdates sind bereits eingeschaltet – nichts zu tun.", []
+    return "Automatische Sicherheitsupdates eingeschaltet – sie laufen täglich (Protokoll: /var/log/unattended-upgrades/).", lines
+
+
+def do_freshclam(target, fdir, changes):
+    if target != "clamav" or not os.path.exists("/usr/bin/freshclam"):
+        raise Refuse("clamav-freshclam ist nicht installiert")
+    svc = "clamav-freshclam"
+    en = run(["systemctl", "is-enabled", svc], 10)[1].strip()
+    act = run(["systemctl", "is-active", svc], 10)[1].strip()
+    changes.append({"svc_state": [svc, en, act]})
+    run(["systemctl", "enable", svc], 30)
+    rc, out = run(["systemctl", "restart", svc], 60)
+    if rc != 0:
+        raise Refuse("Der Dienst startet nicht: %s" % out[-200:])
+    return "clamav-freshclam läuft und lädt die Signaturen jetzt und künftig selbst (Protokoll: /var/log/clamav/freshclam.log).", \
+        ["%s: vorher %s/%s, jetzt enabled/active" % (svc, en, act)]
+
+
+RESTART_SKIP = re.compile(r"^(dbus|dbus-broker|systemd-logind|ssh|sshd|systemd-.*|user@.*|getty@.*|serial-getty@.*|ubusec.*|"
+                          r"networking|NetworkManager|wpa_supplicant|polkit)\.service$")
+
+
+def do_svc_restart(target, fdir, changes):
+    if target != "services" or not shutil.which("needrestart"):
+        raise Refuse("needrestart ist nicht installiert")
+    rc, out = run(["needrestart", "-b", "-r", "l"], 120)
+    svcs = re.findall(r"(?m)^NEEDRESTART-SVC:\s*(\S+)", out)
+    todo = [x for x in svcs if not RESTART_SKIP.match(x)]
+    skipped = [x for x in svcs if RESTART_SKIP.match(x)]
+    if not todo:
+        return ("Keine Dienste, die ubusec gefahrlos neu starten kann%s." %
+                (" – übrig: %s (erledigt sich beim nächsten Neustart des Servers)" % ", ".join(skipped) if skipped else "")), []
+    ok, bad = [], []
+    for x in todo:
+        (ok if run(["systemctl", "restart", x], 120)[0] == 0 else bad).append(x)
+    changes.append({"note": "restart"})
+    lines = ["neu gestartet: " + ", ".join(ok)] if ok else []
+    if bad:
+        lines.append("Fehler beim Neustart: " + ", ".join(bad) + " – bitte mit systemctl status prüfen")
+    if skipped:
+        lines.append("bewusst nicht neu gestartet: %s (erledigt sich beim nächsten Neustart des Servers)" % ", ".join(skipped))
+    return "%d Dienste neu gestartet." % len(ok), lines
+
+
+def do_proc_restart(target, fdir, changes):
+    m = re.fullmatch(r"collabora:([a-z_][a-z0-9_-]{0,31})", target)
+    if m:
+        user = m.group(1)
+        if user == "root":
+            raise Refuse("Nicht für root")
+        rc, out = run(["pkill", "-TERM", "-u", user, "-f", "appimage_extracted_|Collabora_Online\\.AppImage"], 20)
+        if rc not in (0, 1):
+            raise Refuse("pkill: %s" % out)
+        changes.append({"note": "restart"})
+        return ("Alte Collabora-Version beendet. Beim nächsten Öffnen eines Dokuments startet Nextcloud die neue Version "
+                "(das dauert dann etwa eine Minute)."), []
+    if not re.fullmatch(r"[A-Za-z0-9@_.-]{1,80}\.service", target):
+        raise Refuse("Unbekanntes Ziel")
+    exe = run(["systemctl", "show", "-p", "ExecStart", "--value", target], 10)[1]
+    if "/apps/" not in exe:
+        raise Refuse("%s ist kein Dienst einer Nextcloud-App" % target)
+    rc, out = run(["systemctl", "restart", target], 60)
+    if rc != 0:
+        raise Refuse("Neustart fehlgeschlagen: %s" % out[-200:])
+    changes.append({"note": "restart"})
+    return "%s neu gestartet – er läuft jetzt mit der aktualisierten Programmdatei." % target, []
 
 
 def do_svc_rpcbind(target, fdir, changes):
@@ -580,8 +1046,15 @@ ACTIONS = {"wp-chmod": do_wp_chmod, "sticky": do_sticky, "wp-fileedit": do_wp_fi
            "wp-xmlrpc": do_wp_xmlrpc, "svc-rpcbind": do_svc_rpcbind, "sysctl": do_sysctl, "ssh-safe": do_ssh_safe,
            "ssh-root-keyonly": do_ssh_root_keyonly,
            "postfix-banner": do_postfix_banner, "postfix-greylist": do_postfix_greylist, "bind-version": do_bind_version, "php-ini": do_php_ini,
-           "quarantine": do_quarantine, "wp-cron": do_wp_cron}
-WEB_ACTIONS = {"wp-fileedit", "wp-uploads", "wp-archive-block", "wp-xmlrpc", "wp-chmod", "php-ini", "quarantine", "wp-cron"}
+           "quarantine": do_quarantine, "wp-cron": do_wp_cron, "wp-cache": do_wp_cache, "wp-debug": do_wp_debug,
+           "wp-salts": do_wp_salts, "wp-author": do_wp_author, "cfg-chmod": do_cfg_chmod, "nc-perms": do_nc_perms,
+           "nc-debug": do_nc_debug, "https-redirect": do_https_redirect, "postfix-tls": do_postfix_tls,
+           "postfix-rbl": do_postfix_rbl, "f2b-collabora": do_f2b_collabora, "f2b-mail": do_f2b_mail,
+           "unattended": do_unattended, "freshclam": do_freshclam, "svc-restart": do_svc_restart,
+           "proc-restart": do_proc_restart}
+NO_UNDO = {"svc-restart", "proc-restart"}
+WEB_ACTIONS = {"wp-fileedit", "wp-uploads", "wp-archive-block", "wp-xmlrpc", "wp-chmod", "php-ini", "quarantine", "wp-cron",
+               "wp-cache", "wp-debug", "wp-salts", "wp-author", "cfg-chmod", "nc-perms", "nc-debug", "https-redirect"}
 
 
 def save(out, doc):
@@ -604,6 +1077,9 @@ def main():
     os.makedirs(fdir, mode=0o700, exist_ok=True)
     meta_p = os.path.join(fdir, "meta.json")
 
+    if op == "undo" and kind in NO_UNDO:
+        save(out, {"kind": kind, "status": "nothing", "message": "Ein Neustart lässt sich nicht zurücknehmen.", "lines": []})
+        return
     if op == "undo":
         try:
             meta = json.load(open(meta_p))
@@ -641,7 +1117,7 @@ def main():
         return
     json.dump({"kind": kind, "target": target, "changes": changes}, open(meta_p, "w"))
     os.chmod(meta_p, 0o600)
-    doc = {"kind": kind, "status": "applied", "message": msg, "lines": lines}
+    doc = {"kind": kind, "status": "applied", "message": msg, "lines": lines, "noundo": kind in NO_UNDO}
     if kind in WEB_ACTIONS and domain:
         time.sleep(1)
         after = http_status(domain)
